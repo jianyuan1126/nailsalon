@@ -34,17 +34,17 @@ function Frame({ children }: { children: React.ReactNode }) {
   const router = useRouter();
   const { locked, setLocked } = useGate();
   const [birthdays, setBirthdays] = useState(0);
-  const [passwordMode, setPasswordMode] = useState(false);
+  const [accountName, setAccountName] = useState("");
 
   useEffect(() => {
     if (pathname === "/login") return;
     let cancelled = false;
-    api<{ mode: string }>("/api/session")
+    api<{ displayName: string }>("/api/session")
       .then((result) => {
-        if (!cancelled) setPasswordMode(result.mode === "password");
+        if (!cancelled) setAccountName(result.displayName);
       })
-      .catch(() => {
-        if (!cancelled) setPasswordMode(false);
+      .catch((error: unknown) => {
+        if (needsLogin(error)) router.push(loginPath());
       });
     api<{ count: number }>("/api/birthdays")
       .then((result) => {
@@ -86,12 +86,18 @@ function Frame({ children }: { children: React.ReactNode }) {
         <Link href="/team" className="mt-4 rounded-2xl px-3 py-2 text-sm font-medium text-foreground hover:bg-muted">
           美甲师
         </Link>
+        <Link
+          href="/settings"
+          aria-current={pathname === "/settings" ? "page" : undefined}
+          className="rounded-2xl px-3 py-2 text-sm font-medium text-foreground hover:bg-muted"
+        >
+          设置
+        </Link>
         <div className="mt-auto grid gap-2 px-3">
-          {passwordMode ? (
-            <button type="button" className="text-left text-sm font-medium text-foreground" onClick={() => void lockShop()}>
-              锁上
-            </button>
-          ) : null}
+          {accountName ? <p className="text-sm font-medium text-foreground">{accountName}</p> : null}
+          <button type="button" className="text-left text-sm font-medium text-foreground" onClick={() => void lockShop()}>
+            锁上
+          </button>
           <p className="text-xs leading-5 text-muted-foreground">马来西亚时间 · 令吉</p>
         </div>
       </aside>
@@ -100,11 +106,12 @@ function Frame({ children }: { children: React.ReactNode }) {
           <header className="mb-5 flex items-center justify-between md:hidden">
             <Wordmark compact />
             <span className="flex items-center gap-3">
-              {passwordMode ? (
-                <button type="button" className="text-sm font-medium text-foreground" onClick={() => void lockShop()}>
-                  锁上
-                </button>
-              ) : null}
+              <Link href="/settings" className="text-sm font-medium text-foreground">
+                设置
+              </Link>
+              <button type="button" className="text-sm font-medium text-foreground" onClick={() => void lockShop()}>
+                锁上
+              </button>
               <Link href="/team" className="text-sm font-medium text-foreground">
                 美甲师
               </Link>

@@ -1,37 +1,37 @@
 import { connection } from "next/server";
-import { json } from "@/lib/guard";
-import {
-  passwordMatches,
-  requestIsHttps,
-  salonPassword,
-  sessionCookie,
-} from "@/lib/salon-access";
+import { findUser, openSession } from "@/lib/accounts";
+import { dataStage, databaseMissing, ensureSeed, json } from "@/lib/guard";
+import { cleanUsername, requestIsHttps, sessionCookie, verifyPassword } from "@/lib/salon-access";
 
 export async function POST(request: Request) {
   await connection();
   if (request.headers.get("x-nail-book") !== "1") {
     return json({ error: "请从甲记页面操作" }, 403);
   }
-  const password = salonPassword();
-  if (password === "") {
-    return json({ error: "这台还没有设置店里的密码" }, 503);
-  }
+  const missing = databaseMissing();
+  if (missing) return missing;
+  const stage = dataStage();
+  await ensureSeed(stage);
   let body: unknown;
   try {
     body = await request.json();
   } catch {
     return json({ error: "没看懂提交的内容" }, 400);
   }
-  const given = body && typeof body === "object" && "password" in body ? String(body.password ?? "") : "";
-  if (!passwordMatches(given, password)) {
-    return json({ error: "密码不对" }, 401);
+  const record = body && typeof body === "object" ? body : {};
+  const username = "username" in record ? cleanUsername(String(record.username ?? "")) : null;
+  const password = "password" in record ? String(record.password ?? "") : "";
+  const user = username ? await findUser(stage, username) : null;
+  if (!user || !verifyPassword(password, user.passwordHash)) {
+    return json({ error: "账号或密码不对" }, 401);
   }
+  const sessionId = await openSession(user.id, stage);
   return Response.json(
-    { ok: true },
+    { ok: true, displayName: user.displayName },
     {
       headers: {
         "cache-control": "private, no-store",
-        "set-cookie": sessionCookie(password, requestIsHttps(request)),
+        "set-cookie": sessionCookie(sessionId, requestIsHttps(request)),
       },
     },
   );

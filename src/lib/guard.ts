@@ -1,7 +1,8 @@
 import { connection } from "next/server";
 import { requireIdentity } from "../../cursor/identity.js";
+import { seedAccounts, userFromSession } from "@/lib/accounts";
 import { postgresUrl, sql } from "@/lib/db";
-import { hasSalonSession, salonPassword } from "@/lib/salon-access";
+import { readCookie } from "@/lib/salon-access";
 
 export type Stage = "production" | "preview";
 
@@ -9,6 +10,9 @@ export type Viewer = {
   sub: string;
   stage: Stage;
   kind: string;
+  username: string;
+  displayName: string;
+  role: "admin" | "staff" | "";
 };
 
 export function json(data: unknown, status = 200): Response {
@@ -38,7 +42,7 @@ export function isResponse(value: unknown): value is Response {
   return value instanceof Response;
 }
 
-async function ensureSeed(stage: Stage): Promise<void> {
+export async function ensureSeed(stage: Stage): Promise<void> {
   const id = stage === "preview" ? "tech_yuki_preview" : "tech_yuki";
   await sql(
     `insert into technicians (id, stage, name)
@@ -47,10 +51,18 @@ async function ensureSeed(stage: Stage): Promise<void> {
      on conflict (id) do nothing`,
     [id, stage],
   );
+  await seedAccounts(stage);
 }
 
-function dataStage(): Stage {
+export function dataStage(): Stage {
   return process.env.VERCEL_ENV === "preview" ? "preview" : "production";
+}
+
+export function databaseMissing(): Response | null {
+  if (process.env.VERCEL && postgresUrl() === "") {
+    return json({ error: "数据库还没接上。在 Vercel 里加上 DATABASE_URL。" }, 503);
+  }
+  return null;
 }
 
 async function viewer(request: Request): Promise<Viewer | Response> {
@@ -60,23 +72,15 @@ async function viewer(request: Request): Promise<Viewer | Response> {
       return json({ error: "请先登录后再看这本账" }, 401);
     }
     const stage: Stage = identity.stage === "preview" ? "preview" : "production";
-    return { sub: String(identity.sub), stage, kind: String(identity.kind) };
+    await ensureSeed(stage);
+    return { sub: String(identity.sub), stage, kind: String(identity.kind), username: "", displayName: "", role: "" };
   }
-  const password = salonPassword();
-  if (password !== "") {
-    if (!hasSalonSession(request, password)) {
-      return json({ error: "请先输入店里的密码", code: "login" }, 401);
-    }
-    return { sub: "salon", stage: dataStage(), kind: "person" };
-  }
-  if (process.env.VERCEL) {
-    return json({ error: "还没有设置店里的密码。在 Vercel 里加上 SALON_PASSWORD。" }, 503);
-  }
-  const identity = await requireIdentity(request);
-  if (identity instanceof Response || !identity.verified) {
-    return json({ error: "请先登录后再看这本账" }, 401);
-  }
-  return { sub: String(identity.sub), stage: "production", kind: String(identity.kind) };
+  const stage = dataStage();
+  await ensureSeed(stage);
+  const sessionId = readCookie(request);
+  const user = sessionId ? await userFromSession(sessionId, stage) : null;
+  if (!user) return json({ error: "请先输入账号和密码", code: "login" }, 401);
+  return { sub: user.id, stage: user.stage, kind: "person", username: user.username, displayName: user.displayName, role: user.role };
 }
 
 export async function begin(request: Request): Promise<Viewer | Response> {
@@ -86,13 +90,9 @@ export async function begin(request: Request): Promise<Viewer | Response> {
       return json({ error: "请从甲记页面操作" }, 403);
     }
   }
-  const who = await viewer(request);
-  if (who instanceof Response) return who;
-  if (process.env.VERCEL && postgresUrl() === "") {
-    return json({ error: "数据库还没接上。在 Vercel 里加上 DATABASE_URL。" }, 503);
-  }
-  await ensureSeed(who.stage);
-  return who;
+  const missing = databaseMissing();
+  if (missing) return missing;
+  return viewer(request);
 }
 
 export function route(

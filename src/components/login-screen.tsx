@@ -14,6 +14,7 @@ function safeNext(value: string | null): string {
 export function LoginScreen() {
   const router = useRouter();
   const params = useSearchParams();
+  const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -22,7 +23,7 @@ export function LoginScreen() {
     setSaving(true);
     setError(null);
     try {
-      await api("/api/login", { method: "POST", body: JSON.stringify({ password }) });
+      await api("/api/login", { method: "POST", body: JSON.stringify({ username, password }) });
       router.replace(safeNext(params.get("next")));
       router.refresh();
     } catch (err) {
@@ -45,10 +46,19 @@ export function LoginScreen() {
         <div>
           <h1 className="font-heading text-3xl">进入甲记</h1>
           <p className="mt-2 text-sm leading-6 text-muted-foreground">
-            这本账有顾客电话和收款。输入店里的密码。
+            这本账有顾客电话和收款记录。Yvonne 和 Yuki 各自用自己的账号进入。
           </p>
         </div>
-        <Field label="店里密码" htmlFor="salon-password">
+        <Field label="账号" htmlFor="salon-username">
+          <TextInput
+            id="salon-username"
+            autoComplete="username"
+            value={username}
+            onChange={(event) => setUsername(event.target.value)}
+            required
+          />
+        </Field>
+        <Field label="密码" htmlFor="salon-password">
           <TextInput
             id="salon-password"
             type="password"

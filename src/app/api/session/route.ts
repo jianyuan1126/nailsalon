@@ -1,9 +1,8 @@
-import { connection } from "next/server";
-import { json } from "@/lib/guard";
-import { salonPassword } from "@/lib/salon-access";
+import { route } from "@/lib/guard";
 
-export async function GET() {
-  await connection();
-  const mode = process.env.CURSOR_APP_ID ? "cursor" : salonPassword() !== "" ? "password" : "open";
-  return json({ mode });
-}
+export const GET = route(async (_request, viewer) => {
+  return Response.json(
+    { username: viewer.username, displayName: viewer.displayName, role: viewer.role },
+    { headers: { "cache-control": "private, no-store" } },
+  );
+});

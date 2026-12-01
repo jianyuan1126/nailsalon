@@ -58,15 +58,14 @@ npm run lint
 
 然后在已经登录的 Vercel 网页上：
 
-1. Add New → Project，导入刚才的 GitHub 仓库。框架认成 Next.js 就不用改。
-2. 展开 Environment Variables，加上 `SALON_PASSWORD`。值是店里打开这本账的密码。Production 和 Preview 都勾上。Deploy。
-3. 打开这个项目的 Storage，安装 Marketplace 里的 **Neon**。选 Create New Neon Account。地区选 Singapore。把 Auth 关掉，Realtime 不要开。不要填 Custom Prefix。方案选免费档。
-4. Connect to Project，选刚建的项目，Production 和 Preview 都连上。Neon 会自己写入 `DATABASE_URL` 和 `DATABASE_URL_UNPOOLED`。
-5. 回到 Deployments，对最新的正式部署点 Redeploy。这一步才会建表。正式库里一开始只有美甲师 Yuki。
-6. 打开网站，输入店里密码。手机可以加到主屏幕。用完点「锁上」。
+1. Add New → Project，导入 `jianyuan1126/nailsalon`。框架认成 Next.js 就不用改。Deploy。
+2. 打开这个项目的 Storage，安装 Marketplace 里的 **Neon**。选 Create New Neon Account。地区选 Singapore。把 Auth 关掉，Realtime 不要开。不要填 Custom Prefix。方案选免费档。
+3. Connect to Project，选刚建的项目，Production 和 Preview 都连上。Neon 会自己写入 `DATABASE_URL` 和 `DATABASE_URL_UNPOOLED`。
+4. 回到 Deployments，对最新的正式部署点 Redeploy。这一步才会建表。正式库里一开始只有美甲师 Yuki。
+5. 打开网站。Yvonne 和 Yuki 各自登录。密码在「设置」里改：填现用密码，新密码输入两次。手机可以加到主屏幕。用完点「锁上」。
 
 预览部署和正式部署的数据是分开的。
 
 可以先用 Vercel 和 Neon 的免费档。这本账不是收款服务。如果 Vercel 认为店里的网站要换付费方案，部署页面会自己提示。Neon 的免费额度够一家店记账。
 
-本地 `npm run dev` 不会连线上数据库，数据只在这台电脑的 `.data/` 里，也不需要密码。
+本地 `npm run dev` 不会连线上数据库，数据只在这台电脑的 `.data/` 里。本地也要用 Yvonne 或 Yuki 的账号进入。
