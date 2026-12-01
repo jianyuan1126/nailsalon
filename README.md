@@ -52,7 +52,9 @@ npm run lint
 
 数据库用 **Neon**。它是 Postgres，在 Vercel 网站里添加，不用在店里的电脑上安装。不要把数据库地址或店里密码发到聊天里。
 
-这本账现在还不在你的 GitHub 上，Vercel 网页看不到它。在这个对话里点 **Create repo**，选你的 GitHub 账号。不用把 GitHub 或 Vercel 的密码发给我。
+收银只是店里自己记的一笔账。金额来自价目，Nail art 和 CNY surcharge 由你们自己填。网站不会向顾客扣款，也不连接银行或 TnG。
+
+把代码放到 GitHub 仓库 [jianyuan1126/nailsalon](https://github.com/jianyuan1126/nailsalon)，Vercel 才能导入。不要把 GitHub 或 Vercel 的密码发到聊天里。
 
 然后在已经登录的 Vercel 网页上：
 
@@ -65,6 +67,6 @@ npm run lint
 
 预览部署和正式部署的数据是分开的。
 
-这家店在收钱，属于商业用途。Vercel 的免费个人方案通常不包含商业网站，可能会要求付费方案。Neon 的免费额度够一家店用，超出才计费。
+可以先用 Vercel 和 Neon 的免费档。这本账不是收款服务。如果 Vercel 认为店里的网站要换付费方案，部署页面会自己提示。Neon 的免费额度够一家店记账。
 
 本地 `npm run dev` 不会连线上数据库，数据只在这台电脑的 `.data/` 里，也不需要密码。
