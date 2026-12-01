@@ -50,35 +50,21 @@ npm run lint
 
 ## 放到 Vercel
 
-网站放在你自己的 Vercel 账号，数据库用你自己的 Postgres（Neon 或 Vercel 里接上的 Postgres）。不要把连接字符串或店里密码发到聊天里，只填在 Vercel 的环境变量。
+数据库用 **Neon**。它是 Postgres，在 Vercel 网站里添加，不用在店里的电脑上安装。不要把数据库地址或店里密码发到聊天里。
 
-需要两个变量：
+这本账现在还不在你的 GitHub 上，Vercel 网页看不到它。在这个对话里点 **Create repo**，选你的 GitHub 账号。不用把 GitHub 或 Vercel 的密码发给我。
 
-| 变量 | 填什么 |
-| --- | --- |
-| `DATABASE_URL` | 带连接池的地址。Neon 叫 pooled。Vercel Postgres 会写成 `POSTGRES_URL`，甲记也会认。 |
-| `SALON_PASSWORD` | 店里打开这本账的密码。知道密码的人能看见顾客电话和收款。 |
+然后在已经登录的 Vercel 网页上：
 
-建表用直连地址，不经过连接池。有的话再加 `DATABASE_URL_UNPOOLED`，或 Vercel 的 `POSTGRES_URL_NON_POOLING`。每次部署都会跑迁移。正式库第一次打开时只有美甲师 Yuki，没有预览用的顾客。
+1. Add New → Project，导入刚才的 GitHub 仓库。框架认成 Next.js 就不用改。
+2. 展开 Environment Variables，加上 `SALON_PASSWORD`。值是店里打开这本账的密码。Production 和 Preview 都勾上。Deploy。
+3. 打开这个项目的 Storage，安装 Marketplace 里的 **Neon**。选 Create New Neon Account。地区选 Singapore。把 Auth 关掉，Realtime 不要开。不要填 Custom Prefix。方案选免费档。
+4. Connect to Project，选刚建的项目，Production 和 Preview 都连上。Neon 会自己写入 `DATABASE_URL` 和 `DATABASE_URL_UNPOOLED`。
+5. 回到 Deployments，对最新的正式部署点 Redeploy。这一步才会建表。正式库里一开始只有美甲师 Yuki。
+6. 打开网站，输入店里密码。手机可以加到主屏幕。用完点「锁上」。
 
-Vercel 的预览部署和正式部署数据分开。
+预览部署和正式部署的数据是分开的。
 
-这家店在收钱，属于商业用途。Vercel 的免费个人方案通常不包含商业网站，可能会要求付费方案。Neon 有适合一家店用量的免费额度，超出才计费。两个账号都要你自己注册，我登不进去。
+这家店在收钱，属于商业用途。Vercel 的免费个人方案通常不包含商业网站，可能会要求付费方案。Neon 的免费额度够一家店用，超出才计费。
 
-这本账的代码在 Cursor 里，不在 GitHub，所以 Vercel 网页上的 “Import Git” 导不进来。在你自己的电脑上部署：
-
-```bash
-npm install
-npx vercel login
-npx vercel
-```
-
-在 Vercel 项目的 Settings → Environment Variables 填上上面的变量，Production 和 Preview 都要有，然后再：
-
-```bash
-npx vercel --prod
-```
-
-打开正式网址，输入店里密码。手机可以加到主屏幕。用完点「锁上」。
-
-本地 `npm run dev` 不会连你的线上数据库，数据只在这台电脑的 `.data/` 里，也不需要密码。
+本地 `npm run dev` 不会连线上数据库，数据只在这台电脑的 `.data/` 里，也不需要密码。
