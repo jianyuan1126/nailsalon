@@ -4,6 +4,7 @@ import pg from "pg";
 
 let pool: pg.Pool | undefined;
 let poolUrl = "";
+let ready: Promise<void> | undefined;
 let local: Promise<import("@electric-sql/pglite").PGlite> | undefined;
 
 export type Query = <T extends Record<string, unknown> = Record<string, unknown>>(
@@ -11,14 +12,48 @@ export type Query = <T extends Record<string, unknown> = Record<string, unknown>
   params?: unknown[],
 ) => Promise<T[]>;
 
+function readEnv(name: string): string {
+  const value = process.env[name];
+  return typeof value === "string" ? value.trim() : "";
+}
+
+function readNamed(names: string[]): string {
+  for (const name of names) {
+    const value = readEnv(name);
+    if (value) return value;
+  }
+  const suffixes = names.map((name) => `_${name}`);
+  for (const key of Object.keys(process.env)) {
+    if (!suffixes.some((suffix) => key.endsWith(suffix))) continue;
+    const value = readEnv(key);
+    if (value) return value;
+  }
+  return "";
+}
+
+function urlFromParts(unpooled: boolean): string {
+  const host = readNamed([unpooled ? "PGHOST_UNPOOLED" : "PGHOST"]);
+  const user = readNamed(["PGUSER"]);
+  const password = readNamed(["PGPASSWORD"]);
+  const database = readNamed(["PGDATABASE"]);
+  if (!host || !user || !password || !database) return "";
+  const port = readNamed(["PGPORT"]);
+  const address = port ? `${host}:${port}` : host;
+  return `postgresql://${encodeURIComponent(user)}:${encodeURIComponent(password)}@${address}/${encodeURIComponent(database)}?sslmode=require`;
+}
+
 export function postgresUrl(): string {
-  return process.env.DATABASE_URL?.trim() || process.env.POSTGRES_URL?.trim() || "";
+  return (
+    readNamed(["DATABASE_URL", "POSTGRES_URL", "POSTGRES_PRISMA_URL"]) ||
+    urlFromParts(false) ||
+    readNamed(["DATABASE_URL_UNPOOLED", "POSTGRES_URL_NON_POOLING"])
+  );
 }
 
 export function postgresDirectUrl(): string {
   return (
-    process.env.DATABASE_URL_UNPOOLED?.trim() ||
-    process.env.POSTGRES_URL_NON_POOLING?.trim() ||
+    readNamed(["DATABASE_URL_UNPOOLED", "POSTGRES_URL_NON_POOLING"]) ||
+    urlFromParts(true) ||
     postgresUrl()
   );
 }
@@ -42,11 +77,59 @@ function getPool(): pg.Pool {
   return pool;
 }
 
+async function ensurePostgres(): Promise<void> {
+  ready ??= migratePostgres().catch((error: unknown) => {
+    ready = undefined;
+    throw error;
+  });
+  return ready;
+}
+
+async function migratePostgres(): Promise<void> {
+  const url = postgresDirectUrl();
+  if (url === "") return;
+  const client = new pg.Client({
+    connectionString: url,
+    ssl: /localhost|127\.0\.0\.1/.test(url) ? undefined : { rejectUnauthorized: false },
+  });
+  await client.connect();
+  try {
+    await client.query("set lock_timeout = '60s'");
+    await client.query("select pg_advisory_lock(7272741)");
+    await client.query(
+      "create table if not exists schema_migrations (name text primary key, applied_at timestamptz not null default now())",
+    );
+    const applied = new Set(
+      (await client.query<{ name: string }>("select name from schema_migrations")).rows.map((row) => row.name),
+    );
+    const files = (await readdir(path.join(process.cwd(), "migrations")).catch(() => [])).filter((file) =>
+      file.endsWith(".sql"),
+    );
+    files.sort();
+    for (const file of files) {
+      if (applied.has(file)) continue;
+      const text = await readFile(path.join(process.cwd(), "migrations", file), "utf8");
+      await client.query("begin");
+      try {
+        await client.query(text);
+        await client.query("insert into schema_migrations (name) values ($1)", [file]);
+        await client.query("commit");
+      } catch (error) {
+        await client.query("rollback");
+        throw error;
+      }
+    }
+  } finally {
+    await client.end();
+  }
+}
+
 export async function sql<T extends Record<string, unknown> = Record<string, unknown>>(
   text: string,
   params: unknown[] = [],
 ): Promise<T[]> {
   if (postgresUrl() !== "") {
+    await ensurePostgres();
     const result = await getPool().query(text, params);
     return result.rows as T[];
   }
@@ -57,6 +140,7 @@ export async function sql<T extends Record<string, unknown> = Record<string, unk
 
 export async function withTransaction<T>(fn: (query: Query) => Promise<T>): Promise<T> {
   if (postgresUrl() !== "") {
+    await ensurePostgres();
     const client = await getPool().connect();
     try {
       await client.query("begin");

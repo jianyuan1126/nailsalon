@@ -1,11 +1,25 @@
 import { readdir, readFile } from "node:fs/promises";
 import pg from "pg";
 
-const pooled = process.env.DATABASE_URL?.trim() || process.env.POSTGRES_URL?.trim() || "";
-const url =
-  process.env.DATABASE_URL_UNPOOLED?.trim() ||
-  process.env.POSTGRES_URL_NON_POOLING?.trim() ||
-  pooled;
+function readEnv(name) {
+  const value = process.env[name];
+  return typeof value === "string" ? value.trim() : "";
+}
+function readNamed(names) {
+  for (const name of names) {
+    const value = readEnv(name);
+    if (value) return value;
+  }
+  const suffixes = names.map((name) => `_${name}`);
+  for (const key of Object.keys(process.env)) {
+    if (!suffixes.some((suffix) => key.endsWith(suffix))) continue;
+    const value = readEnv(key);
+    if (value) return value;
+  }
+  return "";
+}
+const pooled = readNamed(["DATABASE_URL", "POSTGRES_URL", "POSTGRES_PRISMA_URL"]);
+const url = readNamed(["DATABASE_URL_UNPOOLED", "POSTGRES_URL_NON_POOLING"]) || pooled;
 const files = (await readdir("migrations").catch(() => []))
   .filter((f) => f.endsWith(".sql"))
   .sort();
