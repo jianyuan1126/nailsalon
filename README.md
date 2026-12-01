@@ -48,8 +48,37 @@ npm test
 npm run lint
 ```
 
-## 资料放在哪里
+## 放到 Vercel
 
-顾客电话、生日和收款存在这个应用自己的数据库里。发布时请选 **仅自己**（如果没有团队选项，就选 private）。不要选公开，否则不该看到这些资料的人也能打开。
+网站放在你自己的 Vercel 账号，数据库用你自己的 Postgres（Neon 或 Vercel 里接上的 Postgres）。不要把连接字符串或店里密码发到聊天里，只填在 Vercel 的环境变量。
 
-选团队的话，同一个 Cursor 团队里的人都能看见这本账。预览环境和正式环境的数据是分开的。
+需要两个变量：
+
+| 变量 | 填什么 |
+| --- | --- |
+| `DATABASE_URL` | 带连接池的地址。Neon 叫 pooled。Vercel Postgres 会写成 `POSTGRES_URL`，甲记也会认。 |
+| `SALON_PASSWORD` | 店里打开这本账的密码。知道密码的人能看见顾客电话和收款。 |
+
+建表用直连地址，不经过连接池。有的话再加 `DATABASE_URL_UNPOOLED`，或 Vercel 的 `POSTGRES_URL_NON_POOLING`。每次部署都会跑迁移。正式库第一次打开时只有美甲师 Yuki，没有预览用的顾客。
+
+Vercel 的预览部署和正式部署数据分开。
+
+这家店在收钱，属于商业用途。Vercel 的免费个人方案通常不包含商业网站，可能会要求付费方案。Neon 有适合一家店用量的免费额度，超出才计费。两个账号都要你自己注册，我登不进去。
+
+这本账的代码在 Cursor 里，不在 GitHub，所以 Vercel 网页上的 “Import Git” 导不进来。在你自己的电脑上部署：
+
+```bash
+npm install
+npx vercel login
+npx vercel
+```
+
+在 Vercel 项目的 Settings → Environment Variables 填上上面的变量，Production 和 Preview 都要有，然后再：
+
+```bash
+npx vercel --prod
+```
+
+打开正式网址，输入店里密码。手机可以加到主屏幕。用完点「锁上」。
+
+本地 `npm run dev` 不会连你的线上数据库，数据只在这台电脑的 `.data/` 里，也不需要密码。

@@ -1,7 +1,11 @@
 import { readdir, readFile } from "node:fs/promises";
 import pg from "pg";
 
-const url = process.env.DATABASE_URL?.trim() ?? "";
+const pooled = process.env.DATABASE_URL?.trim() || process.env.POSTGRES_URL?.trim() || "";
+const url =
+  process.env.DATABASE_URL_UNPOOLED?.trim() ||
+  process.env.POSTGRES_URL_NON_POOLING?.trim() ||
+  pooled;
 const files = (await readdir("migrations").catch(() => []))
   .filter((f) => f.endsWith(".sql"))
   .sort();
@@ -9,9 +13,12 @@ if (url === "" || files.length === 0) {
   console.log("migrate: nothing to do");
   process.exit(0);
 }
-// The session lock needs a direct connection: DATABASE_URL may go through a
-// transaction pooler, which would keep the lock after this script exits.
-const client = new pg.Client({ connectionString: process.env.DATABASE_URL_UNPOOLED?.trim() || url });
+// The session lock needs a direct connection: the pooled URL would keep the
+// lock after this script exits.
+const client = new pg.Client({
+  connectionString: url,
+  ssl: /localhost|127\.0\.0\.1/.test(url) ? undefined : { rejectUnauthorized: false },
+});
 await client.connect();
 try {
   await client.query("set lock_timeout = '60s'");

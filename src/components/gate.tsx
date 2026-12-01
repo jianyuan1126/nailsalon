@@ -1,7 +1,8 @@
 "use client";
 
 import { createContext, useCallback, useContext, useEffect, useState } from "react";
-import { ApiError, api } from "@/lib/api-client";
+import { useRouter } from "next/navigation";
+import { ApiError, api, loginPath, needsLogin } from "@/lib/api-client";
 
 type GateValue = {
   locked: boolean;
@@ -30,6 +31,7 @@ type QueryState<T> = {
 
 export function useQuery<T>(path: string) {
   const { setLocked } = useGate();
+  const router = useRouter();
   const [state, setState] = useState<QueryState<T>>({
     path,
     data: null,
@@ -47,6 +49,10 @@ export function useQuery<T>(path: string) {
       const next = await api<T>(path);
       setState({ path, data: next, error: null, loading: false });
     } catch (err) {
+      if (needsLogin(err)) {
+        router.push(loginPath());
+        return;
+      }
       if (err instanceof ApiError && err.status === 401) {
         setLocked(true);
         setState((current) => ({ ...current, loading: false }));
@@ -58,7 +64,7 @@ export function useQuery<T>(path: string) {
         error: err instanceof ApiError ? err.message : "网络不太稳，请再试一次",
       }));
     }
-  }, [path, setLocked]);
+  }, [path, router, setLocked]);
 
   useEffect(() => {
     let cancelled = false;
@@ -68,6 +74,10 @@ export function useQuery<T>(path: string) {
       })
       .catch((err: unknown) => {
         if (cancelled) return;
+        if (needsLogin(err)) {
+          router.push(loginPath());
+          return;
+        }
         if (err instanceof ApiError && err.status === 401) {
           setLocked(true);
           setState((current) => ({ ...current, loading: false }));
@@ -82,7 +92,7 @@ export function useQuery<T>(path: string) {
     return () => {
       cancelled = true;
     };
-  }, [path, setLocked]);
+  }, [path, router, setLocked]);
 
   return { data: state.data, error: state.error, loading: state.loading, reload };
 }

@@ -1,10 +1,10 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { BookOpen, CalendarDays, SunMedium, Users, Wallet } from "lucide-react";
-import { ApiError, api } from "@/lib/api-client";
+import { ApiError, api, loginPath, needsLogin } from "@/lib/api-client";
 import { cn } from "cn";
 import { GateProvider, useGate } from "@/components/gate";
 
@@ -31,22 +31,48 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
 function Frame({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
+  const router = useRouter();
   const { locked, setLocked } = useGate();
   const [birthdays, setBirthdays] = useState(0);
+  const [passwordMode, setPasswordMode] = useState(false);
 
   useEffect(() => {
+    if (pathname === "/login") return;
     let cancelled = false;
+    api<{ mode: string }>("/api/session")
+      .then((result) => {
+        if (!cancelled) setPasswordMode(result.mode === "password");
+      })
+      .catch(() => {
+        if (!cancelled) setPasswordMode(false);
+      });
     api<{ count: number }>("/api/birthdays")
       .then((result) => {
         if (!cancelled) setBirthdays(result.count);
       })
       .catch((error: unknown) => {
+        if (needsLogin(error)) {
+          router.push(loginPath());
+          return;
+        }
         if (error instanceof ApiError && error.status === 401) setLocked(true);
       });
     return () => {
       cancelled = true;
     };
-  }, [pathname, setLocked]);
+  }, [pathname, router, setLocked]);
+
+  async function lockShop() {
+    try {
+      await api("/api/logout", { method: "POST" });
+    } finally {
+      router.push("/login");
+    }
+  }
+
+  if (pathname === "/login") {
+    return <div className="mx-auto w-full max-w-3xl px-4 py-6">{children}</div>;
+  }
 
   return (
     <div className="min-h-full md:grid md:grid-cols-[15.5rem_minmax(0,1fr)]">
@@ -60,15 +86,29 @@ function Frame({ children }: { children: React.ReactNode }) {
         <Link href="/team" className="mt-4 rounded-2xl px-3 py-2 text-sm font-medium text-foreground hover:bg-muted">
           美甲师
         </Link>
-        <p className="mt-auto px-3 text-xs leading-5 text-muted-foreground">马来西亚时间 · 令吉</p>
+        <div className="mt-auto grid gap-2 px-3">
+          {passwordMode ? (
+            <button type="button" className="text-left text-sm font-medium text-foreground" onClick={() => void lockShop()}>
+              锁上
+            </button>
+          ) : null}
+          <p className="text-xs leading-5 text-muted-foreground">马来西亚时间 · 令吉</p>
+        </div>
       </aside>
       <div className="min-w-0">
         <div className="mx-auto flex w-full max-w-3xl flex-col px-4 pt-4 pb-28 md:px-8 md:pt-8 md:pb-16">
           <header className="mb-5 flex items-center justify-between md:hidden">
             <Wordmark compact />
-            <Link href="/team" className="text-sm font-medium text-foreground">
-              美甲师
-            </Link>
+            <span className="flex items-center gap-3">
+              {passwordMode ? (
+                <button type="button" className="text-sm font-medium text-foreground" onClick={() => void lockShop()}>
+                  锁上
+                </button>
+              ) : null}
+              <Link href="/team" className="text-sm font-medium text-foreground">
+                美甲师
+              </Link>
+            </span>
           </header>
           {locked ? <Locked /> : children}
         </div>

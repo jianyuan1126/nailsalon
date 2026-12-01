@@ -1,6 +1,7 @@
 import { connection } from "next/server";
 import { requireIdentity } from "../../cursor/identity.js";
-import { sql } from "@/lib/db";
+import { postgresUrl, sql } from "@/lib/db";
+import { hasSalonSession, salonPassword } from "@/lib/salon-access";
 
 export type Stage = "production" | "preview";
 
@@ -48,6 +49,36 @@ async function ensureSeed(stage: Stage): Promise<void> {
   );
 }
 
+function dataStage(): Stage {
+  return process.env.VERCEL_ENV === "preview" ? "preview" : "production";
+}
+
+async function viewer(request: Request): Promise<Viewer | Response> {
+  if (process.env.CURSOR_APP_ID) {
+    const identity = await requireIdentity(request);
+    if (identity instanceof Response || !identity.verified) {
+      return json({ error: "请先登录后再看这本账" }, 401);
+    }
+    const stage: Stage = identity.stage === "preview" ? "preview" : "production";
+    return { sub: String(identity.sub), stage, kind: String(identity.kind) };
+  }
+  const password = salonPassword();
+  if (password !== "") {
+    if (!hasSalonSession(request, password)) {
+      return json({ error: "请先输入店里的密码", code: "login" }, 401);
+    }
+    return { sub: "salon", stage: dataStage(), kind: "person" };
+  }
+  if (process.env.VERCEL) {
+    return json({ error: "还没有设置店里的密码。在 Vercel 里加上 SALON_PASSWORD。" }, 503);
+  }
+  const identity = await requireIdentity(request);
+  if (identity instanceof Response || !identity.verified) {
+    return json({ error: "请先登录后再看这本账" }, 401);
+  }
+  return { sub: String(identity.sub), stage: "production", kind: String(identity.kind) };
+}
+
 export async function begin(request: Request): Promise<Viewer | Response> {
   await connection();
   if (request.method !== "GET" && request.method !== "HEAD") {
@@ -55,13 +86,13 @@ export async function begin(request: Request): Promise<Viewer | Response> {
       return json({ error: "请从甲记页面操作" }, 403);
     }
   }
-  const identity = await requireIdentity(request);
-  if (identity instanceof Response || !identity.verified) {
-    return json({ error: "请先登录后再看这本账" }, 401);
+  const who = await viewer(request);
+  if (who instanceof Response) return who;
+  if (process.env.VERCEL && postgresUrl() === "") {
+    return json({ error: "数据库还没接上。在 Vercel 里加上 DATABASE_URL。" }, 503);
   }
-  const stage: Stage = identity.stage === "preview" ? "preview" : "production";
-  await ensureSeed(stage);
-  return { sub: String(identity.sub), stage, kind: String(identity.kind) };
+  await ensureSeed(who.stage);
+  return who;
 }
 
 export function route(
