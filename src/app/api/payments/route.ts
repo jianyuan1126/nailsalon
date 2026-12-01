@@ -1,0 +1,56 @@
+import { insertPayment, listPayments } from "@/lib/data";
+import { addDays, monthStart, salonToday, zonedRange } from "@/lib/format";
+import { isResponse, json, readJson, route } from "@/lib/guard";
+import { cleanId, cleanItems, cleanMethod, isRecord } from "@/lib/validate";
+
+export const GET = route(async (request, viewer) => {
+  const params = new URL(request.url).searchParams;
+  const range = params.get("range") ?? "today";
+  if (range !== "today" && range !== "month" && range !== "all") {
+    return json({ error: "日期范围不对" }, 400);
+  }
+  const technicianId = params.get("technician");
+  const technician = technicianId ? cleanId(technicianId) : null;
+  if (technicianId && !technician) return json({ error: "找不到这位美甲师" }, 400);
+  const today = salonToday();
+  const bounds =
+    range === "all"
+      ? { start: null, end: null }
+      : range === "month"
+        ? zonedRange(monthStart(today), addDays(today, 1))
+        : zonedRange(today, addDays(today, 1));
+  const payments = await listPayments(viewer.stage, {
+    start: bounds.start,
+    end: bounds.end,
+    technicianId: technician,
+  });
+  return json({ range, payments });
+});
+
+export const POST = route(async (request, viewer) => {
+  const body = await readJson(request);
+  if (isResponse(body)) return body;
+  if (!isRecord(body)) return json({ error: "没看懂提交的内容" }, 400);
+  const customerId = cleanId(body.customerId);
+  const technicianId = cleanId(body.technicianId);
+  const method = cleanMethod(body.method);
+  const items = cleanItems(body.items);
+  const appointmentId =
+    body.appointmentId == null || body.appointmentId === "" ? null : cleanId(body.appointmentId);
+  if (!customerId) return json({ error: "请选择顾客" }, 400);
+  if (!technicianId) return json({ error: "请选择美甲师" }, 400);
+  if (!method) return json({ error: "请选择现金或 TnG" }, 400);
+  if (!items) return json({ error: "请至少选一个项目，自己定价的要填金额" }, 400);
+  if (body.appointmentId != null && body.appointmentId !== "" && !appointmentId) {
+    return json({ error: "找不到这场预约" }, 400);
+  }
+  const result = await insertPayment(viewer.stage, {
+    customerId,
+    technicianId,
+    appointmentId,
+    method,
+    items,
+  });
+  if ("error" in result) return json({ error: result.error }, 400);
+  return json(result, 201);
+});

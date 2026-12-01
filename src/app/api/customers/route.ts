@@ -1,0 +1,28 @@
+import { insertCustomer, listCustomers } from "@/lib/data";
+import { isResponse, json, readJson, route } from "@/lib/guard";
+import { cleanBirthday, cleanName, cleanPhone, isRecord } from "@/lib/validate";
+
+export const GET = route(async (request, viewer) => {
+  const query = new URL(request.url).searchParams.get("q")?.trim() ?? "";
+  if (query.length > 40) return json({ error: "搜索太长了" }, 400);
+  return json({ customers: await listCustomers(viewer.stage, query) });
+});
+
+export const POST = route(async (request, viewer) => {
+  const body = await readJson(request);
+  if (isResponse(body)) return body;
+  if (!isRecord(body)) return json({ error: "没看懂提交的内容" }, 400);
+  const name = cleanName(body.name);
+  const phone = cleanPhone(body.phone);
+  const birthday = cleanBirthday(body.birthMonth, body.birthDay);
+  if (!name) return json({ error: "请填写顾客名字" }, 400);
+  if (!phone) return json({ error: "请填写手机号" }, 400);
+  if (!birthday) return json({ error: "请选择生日的月和日" }, 400);
+  const result = await insertCustomer(viewer.stage, {
+    name,
+    phone,
+    birthMonth: birthday.month,
+    birthDay: birthday.day,
+  });
+  return json(result, 201);
+});

@@ -1,0 +1,88 @@
+"use client";
+
+import { createContext, useCallback, useContext, useEffect, useState } from "react";
+import { ApiError, api } from "@/lib/api-client";
+
+type GateValue = {
+  locked: boolean;
+  setLocked: (locked: boolean) => void;
+};
+
+const GateContext = createContext<GateValue | null>(null);
+
+export function GateProvider({ children }: { children: React.ReactNode }) {
+  const [locked, setLocked] = useState(false);
+  return <GateContext.Provider value={{ locked, setLocked }}>{children}</GateContext.Provider>;
+}
+
+export function useGate(): GateValue {
+  const value = useContext(GateContext);
+  if (!value) throw new Error("useGate must be used inside GateProvider");
+  return value;
+}
+
+type QueryState<T> = {
+  path: string;
+  data: T | null;
+  error: string | null;
+  loading: boolean;
+};
+
+export function useQuery<T>(path: string) {
+  const { setLocked } = useGate();
+  const [state, setState] = useState<QueryState<T>>({
+    path,
+    data: null,
+    error: null,
+    loading: true,
+  });
+
+  if (state.path !== path) {
+    setState({ path, data: null, error: null, loading: true });
+  }
+
+  const reload = useCallback(async () => {
+    setState((current) => ({ ...current, path, loading: true, error: null }));
+    try {
+      const next = await api<T>(path);
+      setState({ path, data: next, error: null, loading: false });
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 401) {
+        setLocked(true);
+        setState((current) => ({ ...current, loading: false }));
+        return;
+      }
+      setState((current) => ({
+        ...current,
+        loading: false,
+        error: err instanceof ApiError ? err.message : "网络不太稳，请再试一次",
+      }));
+    }
+  }, [path, setLocked]);
+
+  useEffect(() => {
+    let cancelled = false;
+    api<T>(path)
+      .then((next) => {
+        if (!cancelled) setState({ path, data: next, error: null, loading: false });
+      })
+      .catch((err: unknown) => {
+        if (cancelled) return;
+        if (err instanceof ApiError && err.status === 401) {
+          setLocked(true);
+          setState((current) => ({ ...current, loading: false }));
+          return;
+        }
+        setState((current) => ({
+          ...current,
+          loading: false,
+          error: err instanceof ApiError ? err.message : "网络不太稳，请再试一次",
+        }));
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [path, setLocked]);
+
+  return { data: state.data, error: state.error, loading: state.loading, reload };
+}
