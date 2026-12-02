@@ -12,7 +12,7 @@ import { CustomerDialog } from "@/components/customer-dialog";
 import { useQuery } from "@/components/gate";
 import { BigButton, ErrorBlock, Field, LoadingBlock, Money, Panel, TextInput } from "@/components/widgets";
 import { Button } from "@/components/ui/button";
-import { Banknote, Trash2 } from "lucide-react";
+import { Banknote, Check, Trash2 } from "lucide-react";
 
 type Session = { role: string };
 type Line = { localId: string; serviceId: string; name: string; manual: boolean; catalogCents: number | null; amount: string };
@@ -151,13 +151,22 @@ export function CheckoutScreen() {
 
   if (receipt) {
     return (
-      <div className="grid gap-5">
-        <h1 className="font-heading text-4xl">收好了</h1>
-        <Panel>
+      <div className="paid-screen grid gap-5">
+        <div className="relative grid justify-items-center gap-3 py-2">
+          <span className="paid-spark" style={{ "--x": "-34px", "--y": "-22px" } as React.CSSProperties} />
+          <span className="paid-spark paid-spark-late" style={{ "--x": "32px", "--y": "-26px" } as React.CSSProperties} />
+          <span className="paid-spark" style={{ "--x": "-18px", "--y": "18px", background: "#d3922a" } as React.CSSProperties} />
+          <span className="paid-spark paid-spark-late" style={{ "--x": "22px", "--y": "16px", background: "#3d7ec4" } as React.CSSProperties} />
+          <span className="paid-pop grid size-16 place-items-center rounded-full bg-primary text-primary-foreground shadow-lg">
+            <Check className="size-8" />
+          </span>
+          <h1 className="paid-rise font-heading text-4xl">收好了</h1>
+        </div>
+        <Panel className="paid-rise">
           <p className="text-sm text-muted-foreground">
             {receipt.customerName} · {receipt.technicianName} · {receipt.method === "cash" ? "CASH" : "TNG"}
           </p>
-          <Money cents={receipt.totalCents} className="mt-2 block text-5xl" />
+          <Money cents={receipt.totalCents} className="paid-amount mt-2 block text-5xl" />
           <ul className="mt-4 grid gap-1 text-sm">
             {receipt.items.map((item, index) => (
               <li key={`${item.key}-${index}`} className="flex justify-between gap-3">
@@ -170,7 +179,7 @@ export function CheckoutScreen() {
             项目 {formatRM(receipt.subtotalCents)} · 附加 {formatRM(receipt.chargesCents)}
           </p>
         </Panel>
-        <BigButton onClick={reset}>再收一笔</BigButton>
+        <BigButton className="paid-rise rounded-[10px]" onClick={reset}>再收一笔</BigButton>
       </div>
     );
   }
@@ -204,7 +213,7 @@ export function CheckoutScreen() {
                   <span className="text-sm text-muted-foreground">{customer.phone}</span>
                 </button>
               ))}
-              <Button type="button" variant="outline" className="rounded-full" onClick={() => setCustomerOpen(true)}>
+              <Button type="button" className="h-11 w-full rounded-[10px] bg-[#6e3b3f] text-[#fffaf5] hover:bg-[#6e3b3f]/90" onClick={() => setCustomerOpen(true)}>
                 新顾客
               </Button>
             </div>
@@ -336,19 +345,8 @@ export function CheckoutScreen() {
 
 function TngIcon({ className }: { className?: string }) {
   return (
-    <svg viewBox="0 0 36 36" className={className} aria-hidden>
-      <rect width="36" height="36" rx="10" fill="#005BAC" />
-      <text
-        x="18"
-        y="23"
-        textAnchor="middle"
-        fill="#fff"
-        fontSize="11"
-        fontWeight="700"
-        fontFamily="ui-sans-serif, system-ui, sans-serif"
-      >
-        TNG
-      </text>
-    </svg>
+    <span className={`relative size-11 shrink-0 overflow-hidden rounded-[10px] ${className ?? ""}`}>
+      <img src="/tng-ewallet.png" alt="" className="absolute max-w-none" style={{ width: "215%", height: "auto", left: "-55%", top: "-24%" }} />
+    </span>
   );
 }

@@ -229,7 +229,7 @@ function BookingForm({
                   <span className="ml-2 text-sm text-muted-foreground">{customer.phone}</span>
                 </button>
               ))}
-              <Button type="button" variant="outline" className="rounded-[10px]" onClick={() => setCustomerOpen(true)}>
+              <Button type="button" className="h-11 w-full rounded-[10px] bg-[#6e3b3f] text-[#fffaf5] hover:bg-[#6e3b3f]/90" onClick={() => setCustomerOpen(true)}>
                 新顾客
               </Button>
             </div>

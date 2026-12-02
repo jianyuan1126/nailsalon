@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { startTransition, useEffect, useState } from "react";
+import { startTransition, useEffect, useRef, useState } from "react";
 import {
   BookOpen,
   CalendarDays,
@@ -67,6 +67,8 @@ function Frame({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
   const { locked, setLocked } = useGate();
+  const pageRef = useRef<HTMLDivElement>(null);
+  const skipEnter = useRef(true);
   const [birthdays, setBirthdays] = useState(0);
   const [session, setSession] = useState<Session | null>(null);
   const [more, setMore] = useState(false);
@@ -97,6 +99,18 @@ function Frame({ children }: { children: React.ReactNode }) {
       cancelled = true;
     };
   }, [pathname, router, setLocked]);
+
+  useEffect(() => {
+    if (skipEnter.current) {
+      skipEnter.current = false;
+      return;
+    }
+    const node = pageRef.current;
+    if (!node) return;
+    node.classList.remove("page-enter");
+    void node.offsetWidth;
+    node.classList.add("page-enter");
+  }, [pathname]);
 
   async function lockShop() {
     try {
@@ -141,7 +155,7 @@ function Frame({ children }: { children: React.ReactNode }) {
         </div>
       </aside>
       <div className="min-w-0">
-        <div className={cn("mx-auto flex w-full flex-col px-4 pb-28 md:px-8 md:pt-8 md:pb-16", pathname === "/" ? "pt-4" : "pt-3", wide ? "max-w-6xl" : "max-w-3xl")}>
+        <div ref={pageRef} className={cn("page-enter mx-auto flex w-full flex-col px-4 pb-28 md:px-8 md:pt-8 md:pb-16", pathname === "/" ? "pt-4" : "pt-3", wide ? "max-w-6xl" : "max-w-3xl")}>
           {pathname === "/" ? (
             <header className="mb-5 flex items-center justify-between md:hidden">
               <Wordmark compact />
@@ -172,7 +186,7 @@ function Frame({ children }: { children: React.ReactNode }) {
                 <Link
                   href={item.href}
                   aria-current={on ? "page" : undefined}
-                  className={cn("flex flex-col items-center gap-1 py-2.5 text-[11px]", on ? "text-primary" : "text-muted-foreground")}
+                  className={cn("flex flex-col items-center gap-1 py-2.5 text-[11px] transition-colors", on ? "text-primary" : "text-muted-foreground")}
                 >
                   <Icon className="size-5" aria-hidden />
                   {item.label}
