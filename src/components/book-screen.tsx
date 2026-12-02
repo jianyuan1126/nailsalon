@@ -3,7 +3,10 @@
 import { useMemo, useState } from "react";
 import { addDays, monthStart, salonToday, weekStart, zonedClock, zonedDate } from "@/lib/format";
 import type { Appointment, CatalogService, StaffLeave, Technician } from "@/lib/types";
+import { isAdmin } from "@/lib/access";
+import { api } from "@/lib/api-client";
 import { BookingDialog } from "@/components/booking-dialog";
+import { LeaveDialog } from "@/components/leave-dialog";
 import { useQuery } from "@/components/gate";
 import { BigButton, ErrorBlock, LoadingBlock, PageHeading } from "@/components/widgets";
 import { Button } from "@/components/ui/button";
@@ -16,8 +19,10 @@ export function BookScreen() {
   const [pickedDay, setPickedDay] = useState(today);
   const [technicianId, setTechnicianId] = useState("");
   const [open, setOpen] = useState(false);
+  const [leaveOpen, setLeaveOpen] = useState(false);
   const [editing, setEditing] = useState<Appointment | null>(null);
   const [slot, setSlot] = useState<{ date: string; start: string; technicianId: string } | null>(null);
+  const session = useQuery<{ role: string }>("/api/session");
 
   const range = useMemo(() => {
     const start = weekStart(monthStart(date));
@@ -47,14 +52,23 @@ export function BookScreen() {
   }
 
   const technicians = techs.data.technicians.filter((person) => person.active);
+  const names = new Map(techs.data.technicians.map((person) => [person.id, person.name]));
+  const admin = session.data ? isAdmin(session.data.role) : false;
   const appointments = book.data.appointments
     .filter((appointment) => technicianId === "" || appointment.technicianId === technicianId)
     .slice()
     .sort((a, b) => a.startsAt.localeCompare(b.startsAt));
+  const leave = book.data.leave.filter((row) => technicianId === "" || row.technicianId === technicianId);
   const staffId = technicianId || technicians[0]?.id || "";
   const picked = appointments.filter(
     (appointment) => zonedDate(appointment.startsAt) === pickedDay && appointment.status !== "cancelled",
   );
+  const dayLeave = leave.filter((row) => row.startsOn <= pickedDay && row.endsOn >= pickedDay);
+
+  async function cancelLeave(id: string) {
+    await api(`/api/leave/${id}`, { method: "DELETE" });
+    void book.reload();
+  }
 
   function bookAt(day: string) {
     setEditing(null);
@@ -73,7 +87,16 @@ export function BookScreen() {
       <PageHeading
         title="预约"
         action={
-          <BigButton onClick={() => bookAt(date.startsWith(monthKey(date)) ? date : monthStart(date))}>新预约</BigButton>
+          <div className="flex gap-2">
+            {admin ? (
+              <Button variant="outline" className="h-12 rounded-[10px] px-4" onClick={() => setLeaveOpen(true)}>
+                记休假
+              </Button>
+            ) : null}
+            <BigButton className="rounded-[10px]" onClick={() => bookAt(date.startsWith(monthKey(date)) ? date : monthStart(date))}>
+              新预约
+            </BigButton>
+          </div>
         }
       />
       <select
@@ -111,6 +134,20 @@ export function BookScreen() {
           {Number(pickedDay.slice(5, 7))}月{Number(pickedDay.slice(8))}日
           {pickedDay === today ? " · 今天" : ""}
         </h2>
+        {dayLeave.map((row) => (
+          <div key={row.id} className="flex items-center justify-between gap-3 rounded-[10px] bg-secondary px-3 py-2 text-sm">
+            <span>
+              {names.get(row.technicianId) ?? "美甲师"} 休假
+              {row.startsOn === row.endsOn ? "" : ` · ${row.startsOn} 至 ${row.endsOn}`}
+              {row.note ? ` · ${row.note}` : ""}
+            </span>
+            {admin ? (
+              <button type="button" className="shrink-0 text-destructive" onClick={() => void cancelLeave(row.id)}>
+                取消
+              </button>
+            ) : null}
+          </div>
+        ))}
         {picked.length === 0 ? <p className="text-sm text-muted-foreground">这一天没有预约。</p> : null}
         {picked.map((appointment) => {
           const work = appointment.services.map((service) => service.name).join("、");
@@ -131,7 +168,7 @@ export function BookScreen() {
           );
         })}
       </section>
-      <MonthGrid today={today} anchor={date} pickedDay={pickedDay} appointments={appointments} onSelect={setPickedDay} />
+      <MonthGrid today={today} anchor={date} pickedDay={pickedDay} appointments={appointments} leave={leave} names={names} onSelect={setPickedDay} />
       <BookingDialog
         open={open}
         onOpenChange={setOpen}
@@ -139,6 +176,13 @@ export function BookScreen() {
         services={catalog.data.services}
         initial={slot}
         appointment={editing}
+        onSaved={() => void book.reload()}
+      />
+      <LeaveDialog
+        open={leaveOpen}
+        onOpenChange={setLeaveOpen}
+        technicians={techs.data.technicians}
+        day={pickedDay}
         onSaved={() => void book.reload()}
       />
     </div>
@@ -150,12 +194,16 @@ function MonthGrid({
   anchor,
   pickedDay,
   appointments,
+  leave,
+  names,
   onSelect,
 }: {
   today: string;
   anchor: string;
   pickedDay: string;
   appointments: Appointment[];
+  leave: StaffLeave[];
+  names: Map<string, string>;
   onSelect: (date: string) => void;
 }) {
   const start = weekStart(monthStart(anchor));
@@ -172,19 +220,28 @@ function MonthGrid({
         const rows = appointments.filter(
           (appointment) => zonedDate(appointment.startsAt) === day && appointment.status !== "cancelled",
         );
+        const off = leave.filter((row) => row.startsOn <= day && row.endsOn >= day);
         const inMonth = day.startsWith(month);
         return (
           <button
             key={day}
             type="button"
             onClick={() => onSelect(day)}
-            aria-label={`${Number(day.slice(5, 7))}月${Number(day.slice(8))}日，${rows.length}场预约`}
+            aria-label={`${Number(day.slice(5, 7))}月${Number(day.slice(8))}日，${rows.length}场预约，${off.length}人休假`}
             className={`flex min-h-0 flex-col overflow-hidden rounded-[10px] px-1.5 py-1 text-left ${
               inMonth ? "bg-card" : "bg-muted/40 text-muted-foreground"
             } ${day === pickedDay ? "ring-2 ring-primary" : day === today ? "ring-1 ring-primary" : ""}`}
           >
-            <span className="text-sm leading-5">{Number(day.slice(8))}</span>
+            <span className="flex items-center justify-between text-sm leading-5">
+              <span>{Number(day.slice(8))}</span>
+              {off.length > 0 ? <span className="text-[10px] text-muted-foreground">休</span> : null}
+            </span>
             <span className="mt-0.5 grid gap-0.5">
+              {off.map((row) => (
+                <span key={row.id} className="truncate rounded-md bg-secondary px-1 text-[11px] leading-4">
+                  休 {names.get(row.technicianId) ?? ""}
+                </span>
+              ))}
               {rows.map((appointment) => {
                 const work = appointment.services.map((service) => service.name).join("、");
                 return (
