@@ -237,7 +237,7 @@ function MonthGrid({
   const days = Array.from({ length: 42 }, (_, index) => addDays(start, index));
   const month = anchor.slice(0, 7);
   return (
-    <div className="grid w-full grid-cols-7 grid-rows-[auto_repeat(6,minmax(6.25rem,1fr))] gap-0.5">
+    <div className="grid w-full grid-cols-7 gap-0.5">
       {WEEKDAYS.map((label) => (
         <div key={label} className="px-1 text-center text-xs text-muted-foreground">
           {label}
@@ -255,26 +255,24 @@ function MonthGrid({
             type="button"
             onClick={() => onSelect(day)}
             aria-label={`${Number(day.slice(5, 7))}月${Number(day.slice(8))}日，${rows.length}场预约，${off.length}人休假`}
-            className={`flex min-h-[6.25rem] min-w-0 flex-col overflow-hidden rounded-md px-0.5 py-0.5 text-left ${
+            className={`flex min-h-28 min-w-0 flex-col overflow-hidden rounded-md px-0.5 py-0.5 text-left ${
               inMonth ? "bg-card" : "bg-muted/40 text-muted-foreground"
             } ${day === pickedDay ? "ring-2 ring-primary" : day === today ? "ring-1 ring-primary" : ""}`}
           >
             <span className="px-0.5 text-xs leading-4">{Number(day.slice(8))}</span>
             <span className="mt-0.5 grid min-w-0 gap-0.5">
               {off.map((row) => (
-                <span key={row.id} className="block min-w-0 rounded-[3px] bg-[#6f625b] px-0.5 py-0.5 text-[10px] leading-[1.15] break-words text-white">
-                  休假
-                  <span className="block">{names.get(row.technicianId) ?? ""}</span>
+                <span key={row.id} className="block overflow-hidden whitespace-nowrap rounded-[3px] bg-[#6f625b] px-0.5 text-[10px] leading-4 text-white">
+                  休假 {names.get(row.technicianId) ?? ""}
                 </span>
               ))}
               {rows.map((appointment) => (
                 <span
                   key={appointment.id}
-                  className="block min-w-0 rounded-[3px] px-0.5 py-0.5 text-[10px] leading-[1.15] [overflow-wrap:anywhere] text-white"
+                  className="block overflow-hidden whitespace-nowrap rounded-[3px] px-0.5 text-[10px] leading-4 text-white"
                   style={{ backgroundColor: appointment.label ? LABEL_COLORS[appointment.label.color] : "#b76e79" }}
                 >
-                  <span className="block tabular-nums">{zonedClock(appointment.startsAt)}</span>
-                  <span className="block">{appointment.label?.name || appointment.customerName}</span>
+                  {zonedClock(appointment.startsAt)} {appointment.label?.name || appointment.customerName}
                 </span>
               ))}
             </span>
