@@ -33,8 +33,9 @@ export const GET = route(async (request, viewer) => {
   const customer = customerId ? cleanId(customerId) : null;
   if (customerId && !customer) return json({ error: "找不到这位顾客" }, 400);
   const ranged = isDate(from) && isDate(to);
+  const since = open ? zonedRange(addDays(salonToday(), -1), salonToday()).start : null;
   const [appointments, leave, marks] = await Promise.all([
-    listAppointments(viewer.stage, { start, end, customerId: customer, openOnly: open }),
+    listAppointments(viewer.stage, { start, end, customerId: customer, openOnly: open, since }),
     ranged ? listLeave(viewer.stage, from, to) : Promise.resolve([]),
     ranged ? listMarks(viewer.stage, from, to) : Promise.resolve([]),
   ]);

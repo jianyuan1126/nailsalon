@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { startTransition, useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { api } from "@/lib/api-client";
 import { isAdmin } from "@/lib/access";
@@ -19,16 +19,22 @@ type Line = { localId: string; serviceId: string; name: string; manual: boolean;
 
 export function CheckoutScreen() {
   const params = useSearchParams();
+  const customerParam = params.get("customer") ?? "";
+  const techParam = params.get("tech") ?? "";
+  const appointmentParam = params.get("appointment") ?? "";
+  const link = `${customerParam}|${techParam}|${appointmentParam}`;
+  const appliedLink = useRef(link);
   const session = useQuery<Session>("/api/session");
   const customersQuery = useQuery<{ customers: Customer[] }>("/api/customers");
   const techsQuery = useQuery<{ technicians: Technician[] }>("/api/technicians");
   const catalog = useQuery<{ services: CatalogService[] }>("/api/services");
   const admin = session.data ? isAdmin(session.data.role) : false;
-  const [customerId, setCustomerId] = useState(params.get("customer") ?? "");
-  const [technicianPick, setTechnicianPick] = useState(params.get("tech") ?? "");
-  const [appointmentId, setAppointmentId] = useState(params.get("appointment") ?? "");
+  const [customerId, setCustomerId] = useState(customerParam);
+  const [technicianPick, setTechnicianPick] = useState(techParam);
+  const [appointmentId, setAppointmentId] = useState(appointmentParam);
   const [lines, setLines] = useState<Line[]>([]);
   const [loadedAppointment, setLoadedAppointment] = useState("");
+  const [loose, setLoose] = useState(false);
   const [method, setMethod] = useState<PayMethod | "">("");
   const [query, setQuery] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -47,26 +53,42 @@ export function CheckoutScreen() {
   const needle = query.trim().toLowerCase();
   const filtered = customers.filter((customer) => `${customer.name} ${customer.phone}`.toLowerCase().includes(needle)).slice(0, 6);
   const selectedCustomer = customers.find((customer) => customer.id === customerId);
-  const appointments = customerId ? (openAppointments.data && "appointments" in openAppointments.data ? openAppointments.data.appointments : []) : [];
+  const appointments = useMemo(() => {
+    if (!customerId || !openAppointments.data || !("appointments" in openAppointments.data)) return [];
+    return openAppointments.data.appointments.slice().sort((a, b) => a.startsAt.localeCompare(b.startsAt));
+  }, [customerId, openAppointments.data]);
+
+  useEffect(() => {
+    if (link === appliedLink.current) return;
+    appliedLink.current = link;
+    if (!customerParam && !appointmentParam) return;
+    startTransition(() => {
+      setCustomerId(customerParam);
+      if (techParam) setTechnicianPick(techParam);
+      setAppointmentId(appointmentParam);
+      setLoadedAppointment("");
+      setLoose(false);
+      setLines([]);
+      setQuery("");
+    });
+  }, [link, customerParam, techParam, appointmentParam]);
+
+  useEffect(() => {
+    if (!customerId || loose || appointmentId || !openAppointments.data) return;
+    if (appointments.length === 0) return;
+    const visit = chooseVisit(appointments);
+    startTransition(() => setAppointmentId(visit.id));
+  }, [customerId, loose, appointmentId, appointments, openAppointments.data]);
 
   useEffect(() => {
     if (!appointmentId || appointmentId === loadedAppointment) return;
     const appointment = appointments.find((item) => item.id === appointmentId);
     if (!appointment) return;
-    setTechnicianPick(appointment.technicianId);
-    setLines(
-      appointment.services
-        .filter((line) => line.serviceId)
-        .map((line) => ({
-          localId: crypto.randomUUID(),
-          serviceId: line.serviceId as string,
-          name: line.name,
-          manual: line.manualPrice,
-          catalogCents: line.priceCents,
-          amount: line.priceCents == null ? "" : String(line.priceCents / 100),
-        })),
-    );
-    setLoadedAppointment(appointmentId);
+    startTransition(() => {
+      setTechnicianPick(appointment.technicianId);
+      setLines(linesFrom(appointment));
+      setLoadedAppointment(appointmentId);
+    });
   }, [appointmentId, appointments, loadedAppointment]);
 
   const subtotal = lines.filter((line) => !line.manual).reduce((sum, line) => sum + (parseRinggit(line.amount) ?? line.catalogCents ?? 0), 0);
@@ -117,6 +139,7 @@ export function CheckoutScreen() {
     setQuery("");
     setAppointmentId("");
     setLoadedAppointment("");
+    setLoose(false);
   }
 
   async function charge() {
@@ -200,7 +223,7 @@ export function CheckoutScreen() {
                 <span className="block font-medium">{selectedCustomer.name}</span>
                 <span className="text-sm text-muted-foreground">{selectedCustomer.phone}</span>
               </span>
-              <Button type="button" variant="ghost" onClick={() => { setCustomerId(""); setAppointmentId(""); setLines([]); }}>
+              <Button type="button" variant="ghost" onClick={() => { setCustomerId(""); setAppointmentId(""); setLoadedAppointment(""); setLines([]); setLoose(false); }}>
                 换一位
               </Button>
             </div>
@@ -208,7 +231,7 @@ export function CheckoutScreen() {
             <div className="grid gap-2">
               <TextInput value={query} onChange={(event) => setQuery(event.target.value)} placeholder="搜名字或手机号" aria-label="搜索顾客" />
               {filtered.map((customer) => (
-                <button key={customer.id} type="button" className="rounded-2xl bg-muted px-3 py-2 text-left" onClick={() => setCustomerId(customer.id)}>
+                <button key={customer.id} type="button" className="rounded-2xl bg-muted px-3 py-2 text-left" onClick={() => { setLoose(false); setAppointmentId(""); setLoadedAppointment(""); setLines([]); setCustomerId(customer.id); }}>
                   <span className="block font-medium">{customer.name}</span>
                   <span className="text-sm text-muted-foreground">{customer.phone}</span>
                 </button>
@@ -229,12 +252,13 @@ export function CheckoutScreen() {
         {selectedCustomer ? (
           <Field label="预约">
             <div className="flex flex-wrap gap-2">
-              <Button type="button" variant={appointmentId === "" ? "default" : "outline"} className="rounded-full" onClick={() => { setAppointmentId(""); setLoadedAppointment(""); }}>
+              <Button type="button" variant={appointmentId === "" ? "default" : "outline"} className="rounded-full" onClick={() => { setLoose(true); setAppointmentId(""); setLoadedAppointment(""); }}>
                 不挂预约
               </Button>
               {appointments.map((appointment) => (
-                <Button key={appointment.id} type="button" variant={appointmentId === appointment.id ? "default" : "outline"} className="rounded-full" onClick={() => setAppointmentId(appointment.id)}>
+                <Button key={appointment.id} type="button" variant={appointmentId === appointment.id ? "default" : "outline"} className="rounded-full" onClick={() => { setLoose(false); setAppointmentId(appointment.id); }}>
                   {zonedDate(appointment.startsAt)} {formatTime(appointment.startsAt)} {appointment.technicianName}
+                  {appointment.services.length > 0 ? ` · ${appointment.services.map((service) => service.name).join("、")}` : ""}
                 </Button>
               ))}
             </div>
@@ -338,9 +362,32 @@ export function CheckoutScreen() {
       <BigButton disabled={saving || missing.length > 0} onClick={() => void charge()}>
         {saving ? "正在收下…" : `收下 ${formatRM(total)}`}
       </BigButton>
-      <CustomerDialog open={customerOpen} onOpenChange={setCustomerOpen} onSaved={(customer) => { setCustomerId(customer.id); void customersQuery.reload(); }} />
+      <CustomerDialog open={customerOpen} onOpenChange={setCustomerOpen} onSaved={(customer) => { setLoose(false); setAppointmentId(""); setLoadedAppointment(""); setLines([]); setCustomerId(customer.id); void customersQuery.reload(); }} />
     </div>
   );
+}
+
+function linesFrom(appointment: Appointment): Line[] {
+  return appointment.services
+    .filter((line) => line.serviceId)
+    .map((line) => ({
+      localId: crypto.randomUUID(),
+      serviceId: line.serviceId as string,
+      name: line.name,
+      manual: line.manualPrice,
+      catalogCents: line.priceCents,
+      amount: line.priceCents == null ? "" : String(line.priceCents / 100),
+    }));
+}
+
+function chooseVisit(list: Appointment[]): Appointment {
+  const now = Date.now();
+  const at = (value: string) => Date.parse(value);
+  const current = list.find((item) => at(item.startsAt) <= now && at(item.endsAt) > now);
+  if (current) return current;
+  const started = list.filter((item) => at(item.startsAt) <= now).sort((a, b) => at(b.startsAt) - at(a.startsAt));
+  if (started[0]) return started[0];
+  return [...list].sort((a, b) => at(a.startsAt) - at(b.startsAt))[0];
 }
 
 function TngIcon({ className }: { className?: string }) {

@@ -110,6 +110,7 @@ export async function listAppointments(
     customerId?: string | null;
     technicianId?: string | null;
     openOnly?: boolean;
+    since?: string | null;
   },
 ): Promise<Appointment[]> {
   const rows = await sql(
@@ -118,10 +119,19 @@ export async function listAppointments(
        and ($2::timestamptz is null or a.starts_at >= $2)
        and ($3::timestamptz is null or a.starts_at < $3)
        and ($4::text is null or a.customer_id = $4)
-       and ($5::boolean = false or (a.status in ('pending', 'confirmed') and a.ends_at > now()))
+       and ($5::boolean = false or a.status in ('pending', 'confirmed'))
        and ($6::text is null or a.technician_id = $6)
+       and ($7::timestamptz is null or a.starts_at >= $7)
      order by a.starts_at desc, s.position asc`,
-    [stage, range.start, range.end, range.customerId ?? null, Boolean(range.openOnly), range.technicianId ?? null],
+    [
+      stage,
+      range.start,
+      range.end,
+      range.customerId ?? null,
+      Boolean(range.openOnly),
+      range.technicianId ?? null,
+      range.since ?? null,
+    ],
   );
   return groupAppointments(rows);
 }
