@@ -14,6 +14,7 @@ export const PATCH = routeWithId(async (request, viewer, id) => {
     start?: string;
     items?: { serviceId: string; amountCents?: number }[];
     note?: string;
+    labelId?: string | null;
     allowOverride: boolean;
   } = { allowOverride: isAdmin(viewer.role) };
   if ("status" in body) {
@@ -33,6 +34,15 @@ export const PATCH = routeWithId(async (request, viewer, id) => {
     const note = cleanNote(body.note);
     if (note === null) return json({ error: "备注太长了" }, 400);
     patch.note = note;
+  }
+  if ("labelId" in body) {
+    if (body.labelId == null || body.labelId === "") {
+      patch.labelId = null;
+    } else {
+      const labelId = cleanId(body.labelId);
+      if (!labelId) return json({ error: "找不到这个标签" }, 400);
+      patch.labelId = labelId;
+    }
   }
   if ("technicianId" in body) {
     const technicianId = cleanId(body.technicianId);

@@ -63,7 +63,7 @@ export async function renderFeed(owner: FeedOwner): Promise<string> {
     const upcoming = appointment.status === "pending" || appointment.status === "confirmed";
     events.push({
       uid: `appt-${appointment.id}@kitro`,
-      summary: `${appointment.technicianName} · ${appointment.customerName}`,
+      summary: [appointment.label?.name, appointment.technicianName, appointment.customerName].filter(Boolean).join(" · "),
       description: work || "预约",
       start: kualaStamp(appointment.startsAt),
       end: kualaStamp(appointment.endsAt),

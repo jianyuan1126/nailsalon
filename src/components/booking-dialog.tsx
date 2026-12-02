@@ -6,6 +6,7 @@ import { isAdmin } from "@/lib/access";
 import { appointmentMinutes } from "@/lib/schedule";
 import { clockMinutes, formatTime, minutesToClock, zonedClock, zonedDate } from "@/lib/format";
 import { formatRM, parseRinggit } from "@/lib/money";
+import { LABEL_COLORS, type LabelColor, type ShopLabel } from "@/lib/label-colors";
 import { STATUS_LABEL } from "@/lib/labels";
 import type { Appointment, AppointmentStatus, CatalogService, Customer, Technician } from "@/lib/types";
 import { CustomerDialog } from "@/components/customer-dialog";
@@ -98,8 +99,13 @@ function BookingForm({
     return next;
   });
   const [customerOpen, setCustomerOpen] = useState(false);
+  const [labelId, setLabelId] = useState(appointment?.label?.id ?? "");
+  const [addingLabel, setAddingLabel] = useState(false);
+  const [labelName, setLabelName] = useState("");
+  const [labelColor, setLabelColor] = useState<LabelColor>("green");
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const labelsQuery = useQuery<{ labels: ShopLabel[] }>("/api/labels");
 
   const customers = customersQuery.data?.customers ?? [];
   const needle = query.trim().toLowerCase();
@@ -114,6 +120,24 @@ function BookingForm({
     return service.priceCents ?? 0;
   }
   const total = chosen.reduce((sum, service) => sum + amountFor(service), 0);
+
+  async function createLabel() {
+    const name = labelName.trim();
+    if (!name) return;
+    setError(null);
+    try {
+      const created = await api<{ label: ShopLabel }>("/api/labels", {
+        method: "POST",
+        body: JSON.stringify({ name, color: labelColor }),
+      });
+      setLabelId(created.label.id);
+      setLabelName("");
+      setAddingLabel(false);
+      void labelsQuery.reload();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "没有记下标签");
+    }
+  }
 
   function toggle(id: string) {
     setPicked((current) => (current.includes(id) ? current.filter((item) => item !== id) : [...current, id]));
@@ -135,6 +159,7 @@ function BookingForm({
       start,
       note,
       status,
+      labelId: labelId || null,
       services: lines,
       ...(appointment || !walkIn ? { customerId } : { walkIn: { name: walkName, phone: walkPhone } }),
     };
@@ -282,6 +307,51 @@ function BookingForm({
           </div>
         )}
       </div>
+      <Field label="标签">
+        <div className="grid gap-2">
+          <div className="flex flex-wrap gap-2">
+            <Button type="button" variant={labelId === "" ? "default" : "outline"} className="rounded-[10px]" onClick={() => setLabelId("")}>
+              无标签
+            </Button>
+            {(labelsQuery.data?.labels ?? []).map((label) => (
+              <Button
+                key={label.id}
+                type="button"
+                variant={label.id === labelId ? "default" : "outline"}
+                className="rounded-[10px]"
+                onClick={() => setLabelId(label.id)}
+              >
+                <LabelDot color={label.color} />
+                {label.name}
+              </Button>
+            ))}
+          </div>
+          {addingLabel ? (
+            <div className="grid gap-2 rounded-[10px] border border-input p-3">
+              <TextInput value={labelName} onChange={(event) => setLabelName(event.target.value)} placeholder="例如 预约 YY" aria-label="新标签" maxLength={16} />
+              <div className="flex gap-2">
+                {(Object.keys(LABEL_COLORS) as LabelColor[]).map((color) => (
+                  <button
+                    key={color}
+                    type="button"
+                    aria-label={color}
+                    className={`size-8 rounded-full ${labelColor === color ? "ring-2 ring-foreground ring-offset-2" : ""}`}
+                    style={{ backgroundColor: LABEL_COLORS[color] }}
+                    onClick={() => setLabelColor(color)}
+                  />
+                ))}
+              </div>
+              <Button type="button" variant="outline" className="rounded-[10px]" onClick={() => void createLabel()}>
+                添加
+              </Button>
+            </div>
+          ) : (
+            <Button type="button" variant="outline" className="rounded-[10px]" onClick={() => setAddingLabel(true)}>
+              新标签
+            </Button>
+          )}
+        </div>
+      </Field>
       <Field label="状态">
         <div className="grid grid-cols-2 gap-2">
           {(appointment ? (Object.keys(STATUS_LABEL) as AppointmentStatus[]) : (["pending", "confirmed"] as AppointmentStatus[])).map((item) => (
@@ -312,6 +382,10 @@ function BookingForm({
 
 export function appointmentWhen(appointment: Appointment): string {
   return `${formatTime(appointment.startsAt)}–${formatTime(appointment.endsAt)}`;
+}
+
+function LabelDot({ color }: { color: LabelColor }) {
+  return <span className="size-2.5 shrink-0 rounded-full" style={{ backgroundColor: LABEL_COLORS[color] }} />;
 }
 
 function showDate(value: string): string {

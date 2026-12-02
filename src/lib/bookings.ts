@@ -1,4 +1,5 @@
 import { writeAudit } from "@/lib/audit";
+import { isLabelColor, type LabelColor } from "@/lib/label-colors";
 import { serviceById } from "@/lib/catalog";
 import { sql, withTransaction, type Query } from "@/lib/db";
 import { zonedClock, zonedDate } from "@/lib/format";
@@ -55,6 +56,7 @@ function groupAppointments(rows: Record<string, unknown>[]): Appointment[] {
         note: String(row.note ?? ""),
         status: String(row.status) as AppointmentStatus,
         walkIn: Boolean(row.walk_in),
+        label: labelFrom(row),
         services: [],
       };
       index.set(id, appointment);
@@ -69,13 +71,28 @@ function groupAppointments(rows: Record<string, unknown>[]): Appointment[] {
 const appointmentSelect = `
   select a.id, a.customer_id, a.technician_id, a.starts_at, a.ends_at, a.note, a.status, a.walk_in,
          c.name as customer_name, c.phone as customer_phone, t.name as technician_name,
+         lb.id as label_id, lb.name as label_name, lb.color as label_color,
          s.id as line_id, s.service_id, s.service_key, s.name as service_name,
          s.price_cents, s.duration_minutes, s.manual_price, s.position
   from appointments a
   join customers c on c.id = a.customer_id and c.stage = a.stage
   join technicians t on t.id = a.technician_id and t.stage = a.stage
+  left join labels lb on lb.id = a.label_id
   left join appointment_services s on s.appointment_id = a.id
 `;
+
+function labelFrom(row: Record<string, unknown>): { id: string; name: string; color: LabelColor } | null {
+  if (row.label_id == null) return null;
+  const color = String(row.label_color ?? "");
+  return { id: String(row.label_id), name: String(row.label_name ?? ""), color: isLabelColor(color) ? color : "green" };
+}
+
+async function checkedLabel(query: Query, stage: Stage, labelId: string | null): Promise<string | null | { error: string }> {
+  if (!labelId) return null;
+  const rows = await query(`select id from labels where id = $1 and stage = $2`, [labelId, stage]);
+  if (rows.length === 0) return { error: "找不到这个标签" };
+  return labelId;
+}
 
 async function loadAppointment(query: Query, stage: Stage, id: string): Promise<Appointment | null> {
   const rows = await query<Record<string, unknown>>(
@@ -200,6 +217,7 @@ export async function insertAppointment(
     items: ItemInput[];
     note: string;
     status: AppointmentStatus;
+    labelId: string | null;
     allowOverride: boolean;
   },
 ): Promise<Appointment | { error: string }> {
@@ -246,11 +264,13 @@ export async function insertAppointment(
       [stage, input.technicianId, span.startsAt, span.endsAt],
     );
     if (clash.length > 0) return { error: "这位美甲师这个时间已经有预约" };
+    const labelId = await checkedLabel(query, stage, input.labelId);
+    if (labelId && typeof labelId === "object") return labelId;
     const id = crypto.randomUUID();
     await query(
-      `insert into appointments (id, stage, customer_id, technician_id, starts_at, ends_at, note, status, walk_in)
-       values ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
-      [id, stage, customerId, input.technicianId, span.startsAt, span.endsAt, input.note, input.status, Boolean(input.walkIn)],
+      `insert into appointments (id, stage, customer_id, technician_id, starts_at, ends_at, note, status, walk_in, label_id)
+       values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
+      [id, stage, customerId, input.technicianId, span.startsAt, span.endsAt, input.note, input.status, Boolean(input.walkIn), labelId],
     );
     for (const [position, line] of resolved.lines.entries()) {
       await query(
@@ -287,6 +307,7 @@ export async function updateAppointment(
     start?: string;
     items?: ItemInput[];
     note?: string;
+    labelId?: string | null;
     allowOverride: boolean;
   },
 ): Promise<Appointment | { error: string } | null> {
@@ -354,11 +375,13 @@ export async function updateAppointment(
       if (clash.length > 0) return { error: "这位美甲师这个时间已经有预约" };
     }
     const note = patch.note ?? current.note;
+    const labelId = patch.labelId === undefined ? (current.label?.id ?? null) : await checkedLabel(query, stage, patch.labelId);
+    if (labelId && typeof labelId === "object") return labelId;
     await query(
       `update appointments
-       set technician_id = $3, starts_at = $4, ends_at = $5, note = $6, status = $7
+       set technician_id = $3, starts_at = $4, ends_at = $5, note = $6, status = $7, label_id = $8
        where id = $1 and stage = $2`,
-      [id, stage, technicianId, startsAt, endsAt, note, status],
+      [id, stage, technicianId, startsAt, endsAt, note, status, labelId],
     );
     if (patch.items) {
       await query(`delete from appointment_services where appointment_id = $1`, [id]);

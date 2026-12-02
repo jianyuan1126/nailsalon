@@ -44,6 +44,11 @@ export const POST = route(async (request, viewer) => {
   if (!isRecord(body)) return json({ error: "没看懂提交的内容" }, 400);
   const technicianId = cleanId(body.technicianId);
   const note = cleanNote(body.note);
+  let labelId: string | null = null;
+  if (body.labelId != null && body.labelId !== "") {
+    labelId = cleanId(body.labelId);
+    if (!labelId) return json({ error: "找不到这个标签" }, 400);
+  }
   const items = cleanItems(body.services);
   const status = body.status == null ? "confirmed" : cleanStatus(body.status);
   const date = typeof body.date === "string" ? body.date : "";
@@ -73,6 +78,7 @@ export const POST = route(async (request, viewer) => {
     start,
     items,
     note,
+    labelId,
     status,
     allowOverride: isAdmin(viewer.role),
   });

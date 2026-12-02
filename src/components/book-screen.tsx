@@ -3,6 +3,7 @@
 import { useMemo, useState } from "react";
 import { addDays, monthStart, salonToday, weekStart, zonedClock, zonedDate } from "@/lib/format";
 import type { Appointment, CatalogService, StaffLeave, Technician } from "@/lib/types";
+import { LABEL_COLORS } from "@/lib/label-colors";
 import { isAdmin } from "@/lib/access";
 import { api } from "@/lib/api-client";
 import { BookingDialog } from "@/components/booking-dialog";
@@ -162,6 +163,12 @@ export function BookScreen() {
                 {zonedClock(appointment.startsAt)}–{zonedClock(appointment.endsAt)}
               </span>
               <span className="font-medium">{appointment.customerName}</span>
+              {appointment.label ? (
+                <span className="inline-flex items-center gap-1 text-muted-foreground">
+                  <span className="size-2 shrink-0 rounded-full" style={{ backgroundColor: LABEL_COLORS[appointment.label.color] }} />
+                  {appointment.label.name}
+                </span>
+              ) : null}
               <span className="text-muted-foreground">{appointment.technicianName}</span>
               <span className="min-w-0 flex-1">{work || "未选项目"}</span>
             </button>
@@ -245,8 +252,14 @@ function MonthGrid({
               {rows.map((appointment) => {
                 const work = appointment.services.map((service) => service.name).join("、");
                 return (
-                  <span key={appointment.id} className="truncate rounded-md bg-primary/10 px-1 text-[11px] leading-4">
-                    {zonedClock(appointment.startsAt)} {work || "未选项目"}
+                  <span key={appointment.id} className="flex items-center gap-1 truncate rounded-md bg-primary/10 px-1 text-[11px] leading-4">
+                    {appointment.label ? (
+                      <span className="size-1.5 shrink-0 rounded-full" style={{ backgroundColor: LABEL_COLORS[appointment.label.color] }} />
+                    ) : null}
+                    <span className="truncate">
+                      {appointment.label ? `${appointment.label.name} ` : ""}
+                      {zonedClock(appointment.startsAt)} {work || "未选项目"}
+                    </span>
                   </span>
                 );
               })}

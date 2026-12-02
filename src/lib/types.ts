@@ -1,3 +1,5 @@
+import type { LabelColor } from "@/lib/label-colors";
+
 export type Stage = "production" | "preview";
 
 export type Technician = {
@@ -69,6 +71,7 @@ export type Appointment = {
   note: string;
   status: AppointmentStatus;
   walkIn: boolean;
+  label: { id: string; name: string; color: LabelColor } | null;
   services: AppointmentService[];
 };
 
