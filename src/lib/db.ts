@@ -138,6 +138,16 @@ export async function sql<T extends Record<string, unknown> = Record<string, unk
   return result.rows;
 }
 
+class ShopRollback extends Error {}
+
+function shopError(value: unknown): string | null {
+  if (!value || typeof value !== "object" || !("error" in value)) return null;
+  const error = (value as { error?: unknown }).error;
+  if (typeof error !== "string") return null;
+  if (Object.keys(value).length !== 1) return null;
+  return error;
+}
+
 export async function withTransaction<T>(fn: (query: Query) => Promise<T>): Promise<T> {
   if (postgresUrl() !== "") {
     await ensurePostgres();
@@ -149,6 +159,11 @@ export async function withTransaction<T>(fn: (query: Query) => Promise<T>): Prom
         return result.rows as Row[];
       };
       const value = await fn(query);
+      const problem = shopError(value);
+      if (problem) {
+        await client.query("rollback");
+        return value;
+      }
       await client.query("commit");
       return value;
     } catch (error) {
@@ -159,13 +174,21 @@ export async function withTransaction<T>(fn: (query: Query) => Promise<T>): Prom
     }
   }
   const db = await localDb();
-  return db.transaction(async (tx) => {
-    const query: Query = async <Row extends Record<string, unknown>>(text: string, params: unknown[] = []) => {
-      const result = await tx.query<Row>(text, params);
-      return result.rows;
-    };
-    return fn(query);
-  });
+  try {
+    return await db.transaction(async (tx) => {
+      const query: Query = async <Row extends Record<string, unknown>>(text: string, params: unknown[] = []) => {
+        const result = await tx.query<Row>(text, params);
+        return result.rows;
+      };
+      const value = await fn(query);
+      const problem = shopError(value);
+      if (problem) throw new ShopRollback(problem);
+      return value;
+    });
+  } catch (error) {
+    if (error instanceof ShopRollback) return { error: error.message } as T;
+    throw error;
+  }
 }
 
 async function localDb(): Promise<import("@electric-sql/pglite").PGlite> {

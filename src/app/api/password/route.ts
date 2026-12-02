@@ -1,4 +1,6 @@
 import { changeOwnPassword, replaceSession } from "@/lib/accounts";
+import { writeAudit } from "@/lib/audit";
+import { sql } from "@/lib/db";
 import { json, readJson, route } from "@/lib/guard";
 import { passwordChangeError, requestIsHttps, sessionCookie } from "@/lib/salon-access";
 
@@ -14,6 +16,14 @@ export const POST = route(async (request, viewer) => {
   if (problem) return json({ error: problem }, 400);
   const changed = await changeOwnPassword(viewer.sub, current, next);
   if (!changed) return json({ error: "现用密码不对" }, 400);
+  await writeAudit(sql, {
+    stage: viewer.stage,
+    actorId: viewer.sub,
+    action: "password.change",
+    entity: "user",
+    entityId: viewer.sub,
+    detail: viewer.username,
+  });
   const sessionId = await replaceSession(viewer.sub, viewer.stage);
   return Response.json(
     { ok: true },

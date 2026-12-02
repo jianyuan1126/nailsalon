@@ -10,6 +10,7 @@ export type ShopUser = {
   displayName: string;
   role: AccountRole;
   stage: Stage;
+  technicianId: string | null;
 };
 
 type UserRow = {
@@ -18,6 +19,7 @@ type UserRow = {
   display_name: string;
   role: string;
   stage: string;
+  technician_id?: string | null;
   password_hash?: string;
 };
 
@@ -28,6 +30,7 @@ function asUser(row: UserRow): ShopUser {
     displayName: row.display_name,
     role: row.role === "admin" ? "admin" : "staff",
     stage: row.stage === "preview" ? "preview" : "production",
+    technicianId: row.technician_id ? String(row.technician_id) : null,
   };
 }
 
@@ -45,7 +48,7 @@ export async function seedAccounts(stage: Stage, query: Query = sql): Promise<vo
 
 export async function findUser(stage: Stage, username: string): Promise<(ShopUser & { passwordHash: string }) | null> {
   const rows = await sql<UserRow & { password_hash: string }>(
-    `select id, username, display_name, role, stage, password_hash
+    `select id, username, display_name, role, stage, technician_id, password_hash
      from users where stage = $1 and username = $2`,
     [stage, username],
   );
@@ -56,7 +59,7 @@ export async function findUser(stage: Stage, username: string): Promise<(ShopUse
 
 export async function userFromSession(sessionId: string, stage: Stage): Promise<ShopUser | null> {
   const rows = await sql<UserRow>(
-    `select u.id, u.username, u.display_name, u.role, u.stage
+    `select u.id, u.username, u.display_name, u.role, u.stage, u.technician_id
      from sessions s
      join users u on u.id = s.user_id
      where s.id = $1 and s.stage = $2 and s.expires_at > now()`,

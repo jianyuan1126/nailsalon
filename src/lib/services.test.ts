@@ -19,8 +19,11 @@ test("the counter menu matches the salon prices", () => {
   assert.equal(price("powder"), 5800);
   assert.equal(price("nail-art"), null);
   assert.equal(price("cny"), null);
-  assert.equal(SERVICES.length, 15);
+  assert.equal(price("other"), null);
+  assert.equal(SERVICES.length, 16);
+  assert.equal(serviceByKey("mani")?.minutes, 45);
   assert.equal(serviceByKey("powder")?.name, "墨镜粉 / 月光粉");
   assert.equal(serviceByKey("nail-art")?.name, "Nail art 设计");
   assert.equal(serviceByKey("cny")?.name, "CNY surcharge");
+  assert.equal(serviceByKey("other")?.name, "Other charges");
 });

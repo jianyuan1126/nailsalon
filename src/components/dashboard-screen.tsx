@@ -1,19 +1,25 @@
 "use client";
 
 import Link from "next/link";
-import { formatDay, formatTime, greeting } from "@/lib/format";
+import { formatDay, formatStamp, formatTime, greeting } from "@/lib/format";
 import { formatRM } from "@/lib/money";
-import type { Appointment, BirthdayNotice, Technician, Totals } from "@/lib/types";
+import { STATUS_LABEL } from "@/lib/labels";
+import type { Appointment, BirthdayNotice, Payment, Technician, Totals } from "@/lib/types";
 import { useQuery } from "@/components/gate";
 import { EmptyState, ErrorBlock, LoadingBlock, Panel } from "@/components/widgets";
 
 type Dashboard = {
   today: string;
   appointments: Appointment[];
+  upcoming: Appointment[];
   birthdays: BirthdayNotice[];
   todayTotals: Totals;
   monthTotals: Totals;
   technicians: Technician[];
+  completedCount: number;
+  cancelledCount: number;
+  customerCount: number;
+  recentPayments: Payment[];
 };
 
 export function DashboardScreen() {
@@ -31,9 +37,32 @@ export function DashboardScreen() {
         <h1 className="mt-1 font-heading text-4xl tracking-tight">{formatDay(data.today)}</h1>
       </header>
 
+      <section className="rounded-[1.75rem] bg-primary px-5 py-5 text-primary-foreground shadow-[0_18px_40px_rgba(183,110,121,0.28)]">
+        <p className="text-sm text-primary-foreground/80">今天收了</p>
+        <p className="mt-2 font-display text-5xl leading-none tracking-tight">{formatRM(todayTotal)}</p>
+        <div className="mt-4 flex flex-wrap gap-x-4 gap-y-1 text-sm">
+          <span>现金 {formatRM(data.todayTotals.cash)}</span>
+          <span>TnG {formatRM(data.todayTotals.tng)}</span>
+          <span>{data.todayTotals.count} 笔</span>
+        </div>
+        <p className="mt-3 text-sm text-primary-foreground/80">本月已收 {formatRM(monthTotal)}</p>
+      </section>
+
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+        <Stat label="顾客" value={String(data.customerCount)} />
+        <Stat label="今天预约" value={String(data.appointments.length)} />
+        <Stat label="已完成" value={String(data.completedCount)} />
+        <Stat label="已取消" value={String(data.cancelledCount)} />
+      </div>
+
       {data.birthdays.length > 0 ? (
         <section className="rounded-[1.75rem] bg-secondary px-4 py-4 text-secondary-foreground">
-          <p className="text-sm font-medium">生日提醒 · 提前一个月</p>
+          <div className="flex items-center justify-between gap-3">
+            <p className="text-sm font-medium">生日提醒 · 提前一个月</p>
+            <Link href="/birthdays" className="text-sm underline underline-offset-2">
+              全部
+            </Link>
+          </div>
           <ul className="mt-3 grid gap-2">
             {data.birthdays.map((person) => (
               <li key={person.id} className="flex items-center justify-between gap-3 rounded-2xl bg-card/80 px-3 py-2">
@@ -52,34 +81,15 @@ export function DashboardScreen() {
         </section>
       ) : null}
 
-      <section className="rounded-[1.75rem] bg-primary px-5 py-5 text-primary-foreground shadow-[0_18px_40px_rgba(142,42,56,0.22)]">
-        <p className="text-sm text-primary-foreground/80">今天收了</p>
-        <p className="mt-2 font-display text-5xl leading-none tracking-tight">{formatRM(todayTotal)}</p>
-        <div className="mt-4 flex flex-wrap gap-x-4 gap-y-1 text-sm">
-          <span>现金 {formatRM(data.todayTotals.cash)}</span>
-          <span>TnG {formatRM(data.todayTotals.tng)}</span>
-          <span>{data.todayTotals.count} 笔</span>
-        </div>
-        <p className="mt-3 text-sm text-primary-foreground/80">本月已收 {formatRM(monthTotal)}</p>
-      </section>
-
-      <div className="grid grid-cols-2 gap-3">
-        <Link href="/checkout" className="rounded-[1.5rem] bg-card px-4 py-4 ring-1 ring-foreground/5">
-          <p className="text-xs text-muted-foreground">柜台</p>
-          <p className="mt-1 font-heading text-2xl">去收银</p>
-        </Link>
-        <Link href="/book" className="rounded-[1.5rem] bg-card px-4 py-4 ring-1 ring-foreground/5">
-          <p className="text-xs text-muted-foreground">日程</p>
-          <p className="mt-1 font-heading text-2xl">记预约</p>
-        </Link>
-      </div>
-
       <section className="grid gap-3">
         <h2 className="font-heading text-2xl">今天的预约</h2>
         {data.appointments.length === 0 ? (
           <EmptyState title="今天还没有预约" body="空档可以留着。有人要来的时候，把时间和美甲师记下。" />
         ) : (
-          data.appointments.map((appointment) => (
+          data.appointments
+            .slice()
+            .sort((a, b) => a.startsAt.localeCompare(b.startsAt))
+            .map((appointment) => (
             <Panel key={appointment.id} className="flex items-start justify-between gap-3">
               <div>
                 <p className="font-display text-2xl leading-none">
@@ -87,12 +97,11 @@ export function DashboardScreen() {
                 </p>
                 <p className="mt-2 font-medium">{appointment.customerName}</p>
                 <p className="text-sm text-muted-foreground">
-                  {appointment.technicianName}
+                  {appointment.technicianName} · {STATUS_LABEL[appointment.status]}
                   {appointment.note ? ` · ${appointment.note}` : ""}
-                  {appointment.status === "done" ? " · 已完成" : ""}
                 </p>
               </div>
-              {appointment.status === "booked" ? (
+              {appointment.status === "pending" || appointment.status === "confirmed" ? (
                 <Link
                   href={`/checkout?customer=${appointment.customerId}&tech=${appointment.technicianId}&appointment=${appointment.id}`}
                   className="shrink-0 rounded-full bg-primary px-3 py-2 text-sm text-primary-foreground"
@@ -104,10 +113,63 @@ export function DashboardScreen() {
           ))
         )}
       </section>
+
+      <section className="grid gap-3">
+        <h2 className="font-heading text-2xl">接下来</h2>
+        {data.upcoming.length === 0 ? (
+          <p className="text-sm text-muted-foreground">接下来七天还没有预约。</p>
+        ) : (
+          data.upcoming
+            .slice()
+            .sort((a, b) => a.startsAt.localeCompare(b.startsAt))
+            .map((appointment) => (
+            <Panel key={appointment.id}>
+              <p className="font-medium">
+                {formatStamp(appointment.startsAt)}–{formatTime(appointment.endsAt)} · {appointment.customerName}
+              </p>
+              <p className="text-sm text-muted-foreground">
+                {appointment.technicianName} · {STATUS_LABEL[appointment.status]}
+              </p>
+            </Panel>
+          ))
+        )}
+      </section>
+
+      <section className="grid gap-3">
+        <div className="flex items-center justify-between">
+          <h2 className="font-heading text-2xl">最近收款</h2>
+          <Link href="/reports" className="text-sm text-muted-foreground">
+            报表
+          </Link>
+        </div>
+        {data.recentPayments.length === 0 ? (
+          <p className="text-sm text-muted-foreground">还没有收款。</p>
+        ) : (
+          data.recentPayments.map((payment) => (
+            <Panel key={payment.id} className="flex items-center justify-between gap-3">
+              <div>
+                <p className="font-medium">{payment.customerName}</p>
+                <p className="text-sm text-muted-foreground">
+                  {formatStamp(payment.paidAt)} · {payment.technicianName} · {payment.method === "cash" ? "现金" : "TnG"}
+                </p>
+              </div>
+              <span className="font-display text-xl">{formatRM(payment.totalCents)}</span>
+            </Panel>
+          ))
+        )}
+      </section>
       <p className="text-xs text-muted-foreground">
         在店：{data.technicians.filter((person) => person.active).map((person) => person.name).join("、") || "还没有"}。
-        要加人，去美甲师那一页。
       </p>
+    </div>
+  );
+}
+
+function Stat({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="rounded-[1.5rem] bg-card px-4 py-4 ring-1 ring-foreground/5">
+      <p className="text-xs text-muted-foreground">{label}</p>
+      <p className="mt-1 font-heading text-2xl">{value}</p>
     </div>
   );
 }

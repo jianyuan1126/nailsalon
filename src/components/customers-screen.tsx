@@ -22,10 +22,10 @@ export function CustomersScreen() {
     ? customers.filter((customer) => `${customer.name} ${customer.phone}`.toLowerCase().includes(needle))
     : customers;
   const upcoming = customers
-    .filter((customer) => shouldNotifyBirthday(customer.birthMonth, customer.birthDay, today))
+    .filter((customer) => customer.birthMonth != null && customer.birthDay != null && shouldNotifyBirthday(customer.birthMonth, customer.birthDay, today))
     .sort(
       (a, b) =>
-        daysUntilBirthday(a.birthMonth, a.birthDay, today) - daysUntilBirthday(b.birthMonth, b.birthDay, today),
+        daysUntilBirthday(a.birthMonth ?? 1, a.birthDay ?? 1, today) - daysUntilBirthday(b.birthMonth ?? 1, b.birthDay ?? 1, today),
     );
 
   if (loading && !data) return <LoadingBlock />;
@@ -46,7 +46,7 @@ export function CustomersScreen() {
       ) : (
         <ul className="grid gap-2">
           {filtered.map((customer) => {
-            const days = daysUntilBirthday(customer.birthMonth, customer.birthDay, today);
+            const days = customer.birthMonth != null && customer.birthDay != null ? daysUntilBirthday(customer.birthMonth, customer.birthDay, today) : 999;
             const soon = days <= 30;
             return (
               <li key={customer.id}>
@@ -56,7 +56,7 @@ export function CustomersScreen() {
                     <span className="text-sm text-muted-foreground">{customer.phone}</span>
                   </span>
                   <span className={`text-right text-sm ${soon ? "text-primary" : "text-muted-foreground"}`}>
-                    {soon ? (days === 0 ? "今天生日" : `还有 ${days} 天`) : formatMonthDay(customer.birthMonth, customer.birthDay)}
+                    {soon ? (days === 0 ? "今天生日" : `还有 ${days} 天`) : customer.birthMonth && customer.birthDay ? formatMonthDay(customer.birthMonth, customer.birthDay) : ""}
                   </span>
                 </Link>
               </li>
@@ -67,8 +67,8 @@ export function CustomersScreen() {
       <CustomerDialog
         open={open}
         onOpenChange={setOpen}
-        onSaved={(customer, duplicatePhone) => {
-          setNotice(duplicatePhone ? `${customer.name} 已记下。这个手机号之前也有一位顾客。` : `${customer.name} 已记下。`);
+        onSaved={(customer) => {
+          setNotice(`${customer.name} 已记下。`);
           void reload();
         }}
       />

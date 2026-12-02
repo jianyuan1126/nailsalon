@@ -22,3 +22,16 @@ export function daysUntilBirthday(month: number, day: number, todayISO: string):
 export function shouldNotifyBirthday(month: number, day: number, todayISO: string): boolean {
   return daysUntilBirthday(month, day, todayISO) <= BIRTHDAY_WINDOW_DAYS;
 }
+
+export function reminderYear(month: number, day: number, todayISO: string): number {
+  return Number(addDaysImpl(todayISO, daysUntilBirthday(month, day, todayISO)).slice(0, 4));
+}
+
+function addDaysImpl(iso: string, days: number): string {
+  const [year, month, date] = iso.split("-").map(Number);
+  const next = new Date(Date.UTC(year, month - 1, date + days));
+  const y = next.getUTCFullYear();
+  const m = String(next.getUTCMonth() + 1).padStart(2, "0");
+  const d = String(next.getUTCDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
+}

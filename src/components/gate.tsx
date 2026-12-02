@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, useCallback, useContext, useEffect, useState } from "react";
+import { createContext, startTransition, useCallback, useContext, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { ApiError, api, loginPath, needsLogin } from "@/lib/api-client";
 
@@ -39,30 +39,35 @@ export function useQuery<T>(path: string) {
     loading: true,
   });
 
-  if (state.path !== path) {
-    setState({ path, data: null, error: null, loading: true });
-  }
+  const shown = state.path === path ? state : { path, data: null, error: null, loading: true };
 
   const reload = useCallback(async () => {
-    setState((current) => ({ ...current, path, loading: true, error: null }));
+    startTransition(() => {
+      setState((current) => ({ ...current, path, loading: true, error: null }));
+    });
     try {
       const next = await api<T>(path);
-      setState({ path, data: next, error: null, loading: false });
+      startTransition(() => {
+        setState({ path, data: next, error: null, loading: false });
+      });
     } catch (err) {
       if (needsLogin(err)) {
         router.push(loginPath());
         return;
       }
-      if (err instanceof ApiError && err.status === 401) {
-        setLocked(true);
-        setState((current) => ({ ...current, loading: false }));
-        return;
-      }
-      setState((current) => ({
-        ...current,
-        loading: false,
-        error: err instanceof ApiError ? err.message : "网络不太稳，请再试一次",
-      }));
+      startTransition(() => {
+        if (err instanceof ApiError && err.status === 401) {
+          setLocked(true);
+          setState((current) => ({ ...current, path, loading: false }));
+          return;
+        }
+        setState({
+          path,
+          data: null,
+          loading: false,
+          error: err instanceof ApiError ? err.message : "网络不太稳，请再试一次",
+        });
+      });
     }
   }, [path, router, setLocked]);
 
@@ -70,7 +75,10 @@ export function useQuery<T>(path: string) {
     let cancelled = false;
     api<T>(path)
       .then((next) => {
-        if (!cancelled) setState({ path, data: next, error: null, loading: false });
+        if (cancelled) return;
+        startTransition(() => {
+          setState({ path, data: next, error: null, loading: false });
+        });
       })
       .catch((err: unknown) => {
         if (cancelled) return;
@@ -78,21 +86,24 @@ export function useQuery<T>(path: string) {
           router.push(loginPath());
           return;
         }
-        if (err instanceof ApiError && err.status === 401) {
-          setLocked(true);
-          setState((current) => ({ ...current, loading: false }));
-          return;
-        }
-        setState((current) => ({
-          ...current,
-          loading: false,
-          error: err instanceof ApiError ? err.message : "网络不太稳，请再试一次",
-        }));
+        startTransition(() => {
+          if (err instanceof ApiError && err.status === 401) {
+            setLocked(true);
+            setState((current) => ({ ...current, path, loading: false }));
+            return;
+          }
+          setState({
+            path,
+            data: null,
+            loading: false,
+            error: err instanceof ApiError ? err.message : "网络不太稳，请再试一次",
+          });
+        });
       });
     return () => {
       cancelled = true;
     };
   }, [path, router, setLocked]);
 
-  return { data: state.data, error: state.error, loading: state.loading, reload };
+  return { data: shown.data, error: shown.error, loading: shown.loading, reload };
 }

@@ -1,21 +1,19 @@
-import {
-  deleteCustomer,
-  getCustomer,
-  listCustomerAppointments,
-  listCustomerPayments,
-  updateCustomer,
-} from "@/lib/data";
+import { listAppointments } from "@/lib/bookings";
+import { deleteCustomer, getCustomer, listCustomerPayments, updateCustomer } from "@/lib/data";
 import { isResponse, json, readJson, routeWithId } from "@/lib/guard";
-import { cleanBirthday, cleanName, cleanPhone, isRecord } from "@/lib/validate";
+import { listPhotos } from "@/lib/photos";
+import { cleanBirthday, cleanName, cleanPhone, cleanText, isRecord } from "@/lib/validate";
 
 export const GET = routeWithId(async (_request, viewer, id) => {
   const customer = await getCustomer(viewer.stage, id);
   if (!customer) return json({ error: "找不到这位顾客" }, 404);
-  const [payments, appointments] = await Promise.all([
+  const [payments, appointments, photos] = await Promise.all([
     listCustomerPayments(viewer.stage, id),
-    listCustomerAppointments(viewer.stage, id),
+    listAppointments(viewer.stage, { start: null, end: null, customerId: id }),
+    listPhotos(viewer.stage, id),
   ]);
-  return json({ customer, payments, appointments });
+  const spentCents = payments.filter((payment) => payment.status === "paid").reduce((sum, payment) => sum + payment.totalCents, 0);
+  return json({ customer, payments, appointments, photos, spentCents });
 });
 
 export const PATCH = routeWithId(async (request, viewer, id) => {
@@ -25,16 +23,20 @@ export const PATCH = routeWithId(async (request, viewer, id) => {
   const name = cleanName(body.name);
   const phone = cleanPhone(body.phone);
   const birthday = cleanBirthday(body.birthMonth, body.birthDay);
+  const notes = cleanText(body.notes, 500);
   if (!name) return json({ error: "请填写顾客名字" }, 400);
   if (!phone) return json({ error: "请填写手机号" }, 400);
   if (!birthday) return json({ error: "请选择生日的月和日" }, 400);
+  if (notes === null) return json({ error: "备注太长了" }, 400);
   const result = await updateCustomer(viewer.stage, id, {
     name,
     phone,
     birthMonth: birthday.month,
     birthDay: birthday.day,
+    notes,
   });
-  if (!result) return json({ error: "找不到这位顾客" }, 404);
+  if (result === null) return json({ error: "找不到这位顾客" }, 404);
+  if ("error" in result) return json({ error: result.error }, 409);
   return json(result);
 });
 

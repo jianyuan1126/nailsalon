@@ -44,7 +44,7 @@ export function LoginScreen() {
         }}
       >
         <div>
-          <h1 className="font-heading text-3xl">进入甲记</h1>
+          <h1 className="font-heading text-3xl">进入 Kitro</h1>
           <p className="mt-2 text-sm leading-6 text-muted-foreground">
             这本账有顾客电话和收款记录。Yvonne 和 Yuki 各自用自己的账号进入。
           </p>

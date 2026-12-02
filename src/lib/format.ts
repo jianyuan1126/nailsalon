@@ -24,6 +24,24 @@ export function monthStart(iso: string): string {
   return `${iso.slice(0, 8)}01`;
 }
 
+export function monthEnd(iso: string): string {
+  const [year, month] = iso.split("-").map(Number);
+  if (month === 12) return `${year + 1}-01-01`;
+  return `${year}-${String(month + 1).padStart(2, "0")}-01`;
+}
+
+export function weekStart(iso: string): string {
+  const [year, month, date] = iso.split("-").map(Number);
+  const day = new Date(Date.UTC(year, month - 1, date)).getUTCDay();
+  const diff = day === 0 ? 6 : day - 1;
+  return addDays(iso, -diff);
+}
+
+export function formatRegistered(iso: string): string {
+  const [year, month, day] = zonedDate(iso).split("-");
+  return `${year}年${Number(month)}月${Number(day)}日`;
+}
+
 export function zonedRange(startISO: string, endISOExclusive: string): { start: string; end: string } {
   return {
     start: new Date(`${startISO}T00:00:00+08:00`).toISOString(),

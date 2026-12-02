@@ -1,25 +1,39 @@
+import { countAppointments, listAppointments } from "@/lib/bookings";
+import { customerCount, listPayments, totals } from "@/lib/data";
 import { addDays, monthStart, salonToday, zonedRange } from "@/lib/format";
 import { json, route } from "@/lib/guard";
-import { birthdayNotices, listAppointments, listTechnicians, totals } from "@/lib/data";
+import { listBirthdayReminders } from "@/lib/reminders";
+import { listTechnicians } from "@/lib/staff";
 
 export const GET = route(async (_request, viewer) => {
   const today = salonToday();
   const tomorrow = addDays(today, 1);
   const todayRange = zonedRange(today, tomorrow);
   const monthRange = zonedRange(monthStart(today), tomorrow);
-  const [appointments, birthdays, todayTotals, monthTotals, technicians] = await Promise.all([
-    listAppointments(viewer.stage, todayRange.start, todayRange.end),
-    birthdayNotices(viewer.stage, today),
-    totals(viewer.stage, todayRange.start, todayRange.end),
-    totals(viewer.stage, monthRange.start, monthRange.end),
-    listTechnicians(viewer.stage),
-  ]);
+  const upcomingRange = zonedRange(tomorrow, addDays(today, 8));
+  const [appointments, upcoming, birthdays, todayTotals, monthTotals, technicians, counts, customers, recent] =
+    await Promise.all([
+      listAppointments(viewer.stage, { start: todayRange.start, end: todayRange.end }),
+      listAppointments(viewer.stage, { start: upcomingRange.start, end: upcomingRange.end }),
+      listBirthdayReminders(viewer.stage, today),
+      totals(viewer.stage, todayRange.start, todayRange.end),
+      totals(viewer.stage, monthRange.start, monthRange.end),
+      listTechnicians(viewer.stage),
+      countAppointments(viewer.stage, todayRange.start, todayRange.end),
+      customerCount(viewer.stage),
+      listPayments(viewer.stage, { start: null, end: null, technicianId: null, limit: 6 }),
+    ]);
   return json({
     today,
     appointments: appointments.filter((appointment) => appointment.status !== "cancelled"),
-    birthdays,
+    upcoming: upcoming.filter((appointment) => appointment.status === "pending" || appointment.status === "confirmed"),
+    birthdays: birthdays.filter((notice) => !notice.contactedAt),
     todayTotals,
     monthTotals,
     technicians,
+    completedCount: counts.completed,
+    cancelledCount: counts.cancelled,
+    customerCount: customers,
+    recentPayments: recent.filter((payment) => payment.status === "paid"),
   });
 });

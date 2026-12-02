@@ -6,7 +6,7 @@ import { cleanUsername, requestIsHttps, sessionCookie, verifyPassword } from "@/
 export async function POST(request: Request) {
   await connection();
   if (request.headers.get("x-nail-book") !== "1") {
-    return json({ error: "请从甲记页面操作" }, 403);
+    return json({ error: "请从 Kitro 页面操作" }, 403);
   }
   const missing = databaseMissing();
   if (missing) return missing;

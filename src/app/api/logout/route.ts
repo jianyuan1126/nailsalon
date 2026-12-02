@@ -6,7 +6,7 @@ import { clearSessionCookie, readCookie, requestIsHttps } from "@/lib/salon-acce
 export async function POST(request: Request) {
   await connection();
   if (request.headers.get("x-nail-book") !== "1") {
-    return json({ error: "请从甲记页面操作" }, 403);
+    return json({ error: "请从 Kitro 页面操作" }, 403);
   }
   const sessionId = readCookie(request);
   if (sessionId) await closeSession(sessionId);

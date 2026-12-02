@@ -1,30 +1,34 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "next/navigation";
-import { daysUntilBirthday } from "@/lib/birthday";
 import { api } from "@/lib/api-client";
-import { salonToday } from "@/lib/format";
+import { isAdmin } from "@/lib/access";
+import { daysUntilBirthday } from "@/lib/birthday";
+import { formatTime, salonToday, zonedDate } from "@/lib/format";
 import { formatRM, parseRinggit } from "@/lib/money";
-import { SERVICE_GROUPS, SERVICES, serviceByKey } from "@/lib/services";
-import type { Customer, Payment, PayMethod, Technician } from "@/lib/types";
+import type { Appointment, CatalogService, Customer, Payment, PayMethod, Technician } from "@/lib/types";
 import { CustomerDialog } from "@/components/customer-dialog";
 import { useQuery } from "@/components/gate";
 import { BigButton, ErrorBlock, Field, LoadingBlock, Money, Panel, TextInput } from "@/components/widgets";
 import { Button } from "@/components/ui/button";
+import { Banknote, Trash2 } from "lucide-react";
 
-type CustomLine = { id: string; key: string; cents: number };
+type Session = { role: string };
+type Line = { localId: string; serviceId: string; name: string; manual: boolean; catalogCents: number | null; amount: string };
 
 export function CheckoutScreen() {
   const params = useSearchParams();
+  const session = useQuery<Session>("/api/session");
   const customersQuery = useQuery<{ customers: Customer[] }>("/api/customers");
   const techsQuery = useQuery<{ technicians: Technician[] }>("/api/technicians");
+  const catalog = useQuery<{ services: CatalogService[] }>("/api/services");
+  const admin = session.data ? isAdmin(session.data.role) : false;
   const [customerId, setCustomerId] = useState(params.get("customer") ?? "");
   const [technicianPick, setTechnicianPick] = useState(params.get("tech") ?? "");
   const [appointmentId, setAppointmentId] = useState(params.get("appointment") ?? "");
-  const [selected, setSelected] = useState<string[]>([]);
-  const [customs, setCustoms] = useState<CustomLine[]>([]);
-  const [prices, setPrices] = useState<Record<string, string>>({ "nail-art": "", cny: "" });
+  const [lines, setLines] = useState<Line[]>([]);
+  const [loadedAppointment, setLoadedAppointment] = useState("");
   const [method, setMethod] = useState<PayMethod | "">("");
   const [query, setQuery] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -32,60 +36,87 @@ export function CheckoutScreen() {
   const [receipt, setReceipt] = useState<Payment | null>(null);
   const [customerOpen, setCustomerOpen] = useState(false);
   const today = salonToday();
+  const openAppointments = useQuery<{ appointments: Appointment[] }>(
+    customerId ? `/api/appointments?customer=${customerId}&open=1` : "/api/session",
+  );
 
   const customers = customersQuery.data?.customers ?? [];
   const technicians = (techsQuery.data?.technicians ?? []).filter((person) => person.active);
-  const technicianId =
-    technicianPick || technicians.find((person) => person.name === "Yuki")?.id || technicians[0]?.id || "";
+  const services = catalog.data?.services ?? [];
+  const technicianId = technicianPick || technicians.find((person) => person.name === "Yuki")?.id || technicians[0]?.id || "";
   const needle = query.trim().toLowerCase();
-  const filtered = customers
-    .filter((customer) => `${customer.name} ${customer.phone}`.toLowerCase().includes(needle))
-    .slice(0, 6);
-
+  const filtered = customers.filter((customer) => `${customer.name} ${customer.phone}`.toLowerCase().includes(needle)).slice(0, 6);
   const selectedCustomer = customers.find((customer) => customer.id === customerId);
-  const total =
-    selected.reduce((sum, key) => sum + (serviceByKey(key)?.cents ?? 0), 0) +
-    customs.reduce((sum, line) => sum + line.cents, 0);
+  const appointments = customerId ? (openAppointments.data && "appointments" in openAppointments.data ? openAppointments.data.appointments : []) : [];
 
-  if ((customersQuery.loading && !customersQuery.data) || (techsQuery.loading && !techsQuery.data)) {
+  useEffect(() => {
+    if (!appointmentId || appointmentId === loadedAppointment) return;
+    const appointment = appointments.find((item) => item.id === appointmentId);
+    if (!appointment) return;
+    setTechnicianPick(appointment.technicianId);
+    setLines(
+      appointment.services
+        .filter((line) => line.serviceId)
+        .map((line) => ({
+          localId: crypto.randomUUID(),
+          serviceId: line.serviceId as string,
+          name: line.name,
+          manual: line.manualPrice,
+          catalogCents: line.priceCents,
+          amount: line.priceCents == null ? "" : String(line.priceCents / 100),
+        })),
+    );
+    setLoadedAppointment(appointmentId);
+  }, [appointmentId, appointments, loadedAppointment]);
+
+  const subtotal = lines.filter((line) => !line.manual).reduce((sum, line) => sum + (parseRinggit(line.amount) ?? line.catalogCents ?? 0), 0);
+  const charges = lines.filter((line) => line.manual).reduce((sum, line) => sum + (parseRinggit(line.amount) ?? 0), 0);
+  const total = subtotal + charges;
+  const groups = useMemo(() => {
+    const names = [...new Set(services.map((service) => service.categoryName))];
+    return names.map((name) => ({ name, services: services.filter((service) => service.categoryName === name && !service.manualPrice) }));
+  }, [services]);
+  const manuals = services.filter((service) => service.manualPrice);
+
+  if (
+    (customersQuery.loading && !customersQuery.data) ||
+    (techsQuery.loading && !techsQuery.data) ||
+    (catalog.loading && !catalog.data)
+  ) {
     return <LoadingBlock />;
   }
-  if (customersQuery.error || techsQuery.error) {
-    return (
-      <ErrorBlock
-        message={customersQuery.error ?? techsQuery.error ?? "没有打开收银"}
-        onRetry={() => {
-          void customersQuery.reload();
-          void techsQuery.reload();
-        }}
-      />
-    );
+  if (customersQuery.error || techsQuery.error || catalog.error) {
+    return <ErrorBlock message={customersQuery.error ?? techsQuery.error ?? catalog.error ?? "没有打开收银"} onRetry={() => void customersQuery.reload()} />;
   }
 
-  function toggle(key: string) {
-    setSelected((current) => (current.includes(key) ? current.filter((item) => item !== key) : [...current, key]));
-  }
-
-  function addCustom(key: string) {
-    const cents = parseRinggit(prices[key] ?? "");
-    if (cents === null) {
-      setError("请填写价格，例如 30 或 30.50");
-      return;
-    }
-    setError(null);
-    setCustoms((current) => [...current, { id: crypto.randomUUID(), key, cents }]);
-    setPrices((current) => ({ ...current, [key]: "" }));
+  function toggleService(service: CatalogService) {
+    setLines((current) => {
+      if (current.some((line) => line.serviceId === service.id)) {
+        return current.filter((line) => line.serviceId !== service.id);
+      }
+      return [
+        ...current,
+        {
+          localId: crypto.randomUUID(),
+          serviceId: service.id,
+          name: service.name,
+          manual: service.manualPrice,
+          catalogCents: service.priceCents,
+          amount: service.priceCents == null ? "" : String(service.priceCents / 100),
+        },
+      ];
+    });
   }
 
   function reset() {
-    setSelected([]);
-    setCustoms([]);
+    setLines([]);
     setMethod("");
     setReceipt(null);
     setError(null);
     setCustomerId("");
     setQuery("");
     setAppointmentId("");
+    setLoadedAppointment("");
   }
 
   async function charge() {
@@ -100,10 +131,14 @@ export function CheckoutScreen() {
           technicianId,
           appointmentId: appointmentId || null,
           method,
-          items: [
-            ...selected.map((key) => ({ key })),
-            ...customs.map((line) => ({ key: line.key, amountCents: line.cents })),
-          ],
+          items: lines.map((line) => {
+            const amount = parseRinggit(line.amount);
+            if (line.manual || (admin && amount && amount !== line.catalogCents)) {
+              return { serviceId: line.serviceId, amountCents: amount ?? undefined };
+            }
+            if (line.catalogCents != null && amount === line.catalogCents) return { serviceId: line.serviceId, amountCents: amount };
+            return { serviceId: line.serviceId, amountCents: amount ?? undefined };
+          }),
         }),
       });
       setReceipt(result.payment);
@@ -120,7 +155,7 @@ export function CheckoutScreen() {
         <h1 className="font-heading text-4xl">收好了</h1>
         <Panel>
           <p className="text-sm text-muted-foreground">
-            {receipt.customerName} · {receipt.technicianName} · {receipt.method === "cash" ? "现金" : "TnG"}
+            {receipt.customerName} · {receipt.technicianName} · {receipt.method === "cash" ? "CASH" : "TNG"}
           </p>
           <Money cents={receipt.totalCents} className="mt-2 block text-5xl" />
           <ul className="mt-4 grid gap-1 text-sm">
@@ -131,25 +166,23 @@ export function CheckoutScreen() {
               </li>
             ))}
           </ul>
+          <p className="mt-3 text-sm text-muted-foreground">
+            项目 {formatRM(receipt.subtotalCents)} · 附加 {formatRM(receipt.chargesCents)}
+          </p>
         </Panel>
         <BigButton onClick={reset}>再收一笔</BigButton>
       </div>
     );
   }
 
-  const missing = [
-    !selectedCustomer ? "顾客" : null,
-    total <= 0 ? "项目" : null,
-    !method ? "付款方式" : null,
-  ].filter(Boolean);
+  const missing = [!selectedCustomer ? "顾客" : null, total <= 0 ? "项目" : null, !method ? "付款方式" : null].filter(Boolean);
 
   return (
     <div className="grid gap-5 pb-28">
       <header>
         <h1 className="font-heading text-4xl">收银</h1>
-        <p className="mt-1 text-sm text-muted-foreground">选顾客、项目，再选现金或 TnG。</p>
+        <p className="mt-1 text-sm text-muted-foreground">选顾客，带上预约里的项目，或直接收银、不挂到某一场预约。</p>
       </header>
-
       <Panel className="grid gap-3">
         <Field label="顾客">
           {selectedCustomer ? (
@@ -158,7 +191,7 @@ export function CheckoutScreen() {
                 <span className="block font-medium">{selectedCustomer.name}</span>
                 <span className="text-sm text-muted-foreground">{selectedCustomer.phone}</span>
               </span>
-              <Button type="button" variant="ghost" onClick={() => setCustomerId("")}>
+              <Button type="button" variant="ghost" onClick={() => { setCustomerId(""); setAppointmentId(""); setLines([]); }}>
                 换一位
               </Button>
             </div>
@@ -166,12 +199,7 @@ export function CheckoutScreen() {
             <div className="grid gap-2">
               <TextInput value={query} onChange={(event) => setQuery(event.target.value)} placeholder="搜名字或手机号" aria-label="搜索顾客" />
               {filtered.map((customer) => (
-                <button
-                  key={customer.id}
-                  type="button"
-                  className="rounded-2xl bg-muted px-3 py-2 text-left"
-                  onClick={() => setCustomerId(customer.id)}
-                >
+                <button key={customer.id} type="button" className="rounded-2xl bg-muted px-3 py-2 text-left" onClick={() => setCustomerId(customer.id)}>
                   <span className="block font-medium">{customer.name}</span>
                   <span className="text-sm text-muted-foreground">{customer.phone}</span>
                 </button>
@@ -182,129 +210,145 @@ export function CheckoutScreen() {
             </div>
           )}
         </Field>
-        {selectedCustomer && daysUntilBirthday(selectedCustomer.birthMonth, selectedCustomer.birthDay, today) <= 30 ? (
+        {selectedCustomer && selectedCustomer.birthMonth && selectedCustomer.birthDay && daysUntilBirthday(selectedCustomer.birthMonth, selectedCustomer.birthDay, today) <= 30 ? (
           <p className="text-sm text-primary">
             {daysUntilBirthday(selectedCustomer.birthMonth, selectedCustomer.birthDay, today) === 0
               ? "今天是这位顾客的生日。"
               : `还有 ${daysUntilBirthday(selectedCustomer.birthMonth, selectedCustomer.birthDay, today)} 天生日。`}
           </p>
         ) : null}
+        {selectedCustomer ? (
+          <Field label="预约">
+            <div className="flex flex-wrap gap-2">
+              <Button type="button" variant={appointmentId === "" ? "default" : "outline"} className="rounded-full" onClick={() => { setAppointmentId(""); setLoadedAppointment(""); }}>
+                不挂预约
+              </Button>
+              {appointments.map((appointment) => (
+                <Button key={appointment.id} type="button" variant={appointmentId === appointment.id ? "default" : "outline"} className="rounded-full" onClick={() => setAppointmentId(appointment.id)}>
+                  {zonedDate(appointment.startsAt)} {formatTime(appointment.startsAt)} {appointment.technicianName}
+                </Button>
+              ))}
+            </div>
+          </Field>
+        ) : null}
         <Field label="美甲师">
           <div className="flex flex-wrap gap-2">
             {technicians.map((person) => (
-              <Button
-                key={person.id}
-                type="button"
-                variant={person.id === technicianId ? "default" : "outline"}
-                className="h-11 rounded-full px-4"
-                aria-pressed={person.id === technicianId}
-                onClick={() => setTechnicianPick(person.id)}
-              >
+              <Button key={person.id} type="button" variant={person.id === technicianId ? "default" : "outline"} className="h-11 rounded-full px-4" onClick={() => setTechnicianPick(person.id)}>
                 {person.name}
               </Button>
             ))}
           </div>
         </Field>
-        {appointmentId ? <p className="text-xs text-muted-foreground">这笔会把对应预约标成已完成。</p> : null}
       </Panel>
-
-      {SERVICE_GROUPS.map((group) => (
-        <section key={group.id} className="grid gap-2">
-          <h2 className="text-sm font-medium text-muted-foreground">{group.label}</h2>
-          {group.id === "custom" ? (
-            <div className="grid gap-2">
-              {SERVICES.filter((service) => service.group === "custom").map((service) => (
-                <div key={service.key} className="grid grid-cols-[1fr_7rem_auto] items-center gap-2 rounded-2xl bg-card p-3 ring-1 ring-foreground/5">
-                  <span className="text-sm">{service.name}</span>
-                  <TextInput
-                    inputMode="decimal"
-                    aria-label={`${service.name}价格`}
-                    placeholder="RM"
-                    value={prices[service.key] ?? ""}
-                    onChange={(event) => setPrices((current) => ({ ...current, [service.key]: event.target.value }))}
-                  />
-                  <Button type="button" className="rounded-full" onClick={() => addCustom(service.key)}>
-                    加上
-                  </Button>
-                </div>
-              ))}
-            </div>
-          ) : (
-            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-              {SERVICES.filter((service) => service.group === group.id).map((service) => {
-                const on = selected.includes(service.key);
+      <Panel className="grid gap-3">
+        {groups.map((group) => (
+          <div key={group.name}>
+            <p className="mb-2 text-xs text-muted-foreground">{group.name}</p>
+            <div className="flex flex-wrap gap-2">
+              {group.services.map((service) => {
+                const selected = lines.some((line) => line.serviceId === service.id);
                 return (
-                  <button
-                    key={service.key}
+                  <Button
+                    key={service.id}
                     type="button"
-                    aria-pressed={on}
-                    onClick={() => toggle(service.key)}
-                    className={`flex min-h-14 items-center justify-between gap-2 rounded-2xl border px-3 py-3 text-left ${on ? "border-primary bg-primary text-primary-foreground" : "border-border bg-card"}`}
+                    variant={selected ? "default" : "outline"}
+                    aria-pressed={selected}
+                    className="rounded-full"
+                    onClick={() => toggleService(service)}
                   >
-                    <span>{service.name}</span>
-                    <span className="font-display text-lg">{formatRM(service.cents ?? 0)}</span>
-                  </button>
+                    {service.name} {formatRM(service.priceCents ?? 0)}
+                  </Button>
                 );
               })}
             </div>
-          )}
-        </section>
-      ))}
-
-      {customs.length > 0 ? (
-        <ul className="grid gap-2">
-          {customs.map((line) => (
-            <li key={line.id} className="flex items-center justify-between rounded-2xl bg-secondary px-3 py-2 text-sm">
-              <span>
-                {serviceByKey(line.key)?.name} · {formatRM(line.cents)}
-              </span>
-              <Button type="button" variant="ghost" onClick={() => setCustoms((current) => current.filter((item) => item.id !== line.id))}>
-                去掉
-              </Button>
-            </li>
-          ))}
-        </ul>
-      ) : null}
-
-      <Field label="付款方式">
-        <div className="grid grid-cols-2 gap-2">
-          {(["cash", "tng"] as const).map((item) => (
-            <button
-              key={item}
-              type="button"
-              aria-pressed={method === item}
-              onClick={() => setMethod(item)}
-              className={`h-14 rounded-2xl text-base ${method === item ? "bg-primary text-primary-foreground" : "bg-card ring-1 ring-foreground/10"}`}
-            >
-              {item === "cash" ? "现金" : "TnG"}
-            </button>
-          ))}
-        </div>
-      </Field>
-
-      {error ? <p className="text-sm text-destructive">{error}</p> : null}
-      {missing.length > 0 ? <p className="text-sm text-muted-foreground">还差：{missing.join("、")}</p> : null}
-
-      <div className="fixed inset-x-0 bottom-16 z-30 border-t border-border bg-card/95 px-4 py-3 backdrop-blur md:bottom-0 md:left-[15.5rem]">
-        <div className="mx-auto flex max-w-3xl items-center justify-between gap-3">
-          <div>
-            <p className="text-xs text-muted-foreground">合计</p>
-            <Money cents={total} className="text-3xl" />
           </div>
-          <BigButton type="button" disabled={saving || missing.length > 0 || !technicianId} onClick={() => void charge()}>
-            {saving ? "正在收款…" : "确认收款"}
-          </BigButton>
+        ))}
+        <div className="flex flex-wrap gap-2">
+          {manuals.map((service) => {
+            const selected = lines.some((line) => line.serviceId === service.id);
+            return (
+              <Button
+                key={service.id}
+                type="button"
+                variant={selected ? "default" : "secondary"}
+                aria-pressed={selected}
+                className="rounded-full"
+                onClick={() => toggleService(service)}
+              >
+                {service.name}
+              </Button>
+            );
+          })}
         </div>
+        {lines.length === 0 ? <p className="text-sm text-muted-foreground">还没有项目。</p> : null}
+        {lines.map((line) => (
+          <div key={line.localId} className="flex items-center gap-2 rounded-2xl bg-primary/10 px-3 py-2">
+            <span className="flex-1 text-sm font-medium">{line.name}</span>
+            {line.manual || admin ? (
+              <TextInput
+                className="max-w-28"
+                aria-label={`${line.name}价格`}
+                value={line.amount}
+                onChange={(event) => setLines((current) => current.map((item) => (item.localId === line.localId ? { ...item, amount: event.target.value } : item)))}
+              />
+            ) : (
+              <span className="text-sm">{formatRM(line.catalogCents ?? 0)}</span>
+            )}
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              aria-label={`去掉${line.name}`}
+              onClick={() => setLines((current) => current.filter((item) => item.localId !== line.localId))}
+            >
+              <Trash2 />
+            </Button>
+          </div>
+        ))}
+        <div className="flex flex-wrap items-baseline justify-between gap-2 text-sm">
+          <span>项目 {formatRM(subtotal)}</span>
+          <span>附加 {formatRM(charges)}</span>
+          <span className="font-heading text-xl">Total {formatRM(total)}</span>
+        </div>
+      </Panel>
+      <div className="grid grid-cols-2 gap-3">
+        <Button type="button" variant={method === "cash" ? "default" : "outline"} className="h-16 justify-start gap-3 rounded-[1.25rem] px-4 text-base" onClick={() => setMethod("cash")}>
+          <span className="grid size-9 place-items-center rounded-xl bg-[#1f7a4d] text-white">
+            <Banknote className="size-5" />
+          </span>
+          CASH
+        </Button>
+        <Button type="button" variant={method === "tng" ? "default" : "outline"} className="h-16 justify-start gap-3 rounded-[1.25rem] px-4 text-base" onClick={() => setMethod("tng")}>
+          <TngIcon className="size-9" />
+          TNG
+        </Button>
       </div>
-
-      <CustomerDialog
-        open={customerOpen}
-        onOpenChange={setCustomerOpen}
-        onSaved={(customer) => {
-          setCustomerId(customer.id);
-          void customersQuery.reload();
-        }}
-      />
+      {error ? <p className="text-sm text-destructive">{error}</p> : null}
+      {missing.length > 0 ? <p className="text-sm text-muted-foreground">还差 {missing.join("、")}</p> : null}
+      <BigButton disabled={saving || missing.length > 0} onClick={() => void charge()}>
+        {saving ? "正在收下…" : `收下 ${formatRM(total)}`}
+      </BigButton>
+      <CustomerDialog open={customerOpen} onOpenChange={setCustomerOpen} onSaved={(customer) => { setCustomerId(customer.id); void customersQuery.reload(); }} />
     </div>
+  );
+}
+
+function TngIcon({ className }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 36 36" className={className} aria-hidden>
+      <rect width="36" height="36" rx="10" fill="#005BAC" />
+      <text
+        x="18"
+        y="23"
+        textAnchor="middle"
+        fill="#fff"
+        fontSize="11"
+        fontWeight="700"
+        fontFamily="ui-sans-serif, system-ui, sans-serif"
+      >
+        TNG
+      </text>
+    </svg>
   );
 }

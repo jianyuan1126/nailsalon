@@ -1,8 +1,10 @@
 import { connection } from "next/server";
 import { requireIdentity } from "../../cursor/identity.js";
-import { seedAccounts, userFromSession } from "@/lib/accounts";
-import { postgresUrl, sql } from "@/lib/db";
+import { isAdmin } from "@/lib/access";
+import { userFromSession } from "@/lib/accounts";
+import { postgresUrl } from "@/lib/db";
 import { readCookie } from "@/lib/salon-access";
+import { seedSalon } from "@/lib/seed";
 
 export type Stage = "production" | "preview";
 
@@ -13,7 +15,13 @@ export type Viewer = {
   username: string;
   displayName: string;
   role: "admin" | "staff" | "";
+  technicianId: string | null;
 };
+
+export function adminOnly(viewer: Viewer): Response | null {
+  if (isAdmin(viewer.role)) return null;
+  return json({ error: "只有管理员可以改这里" }, 403);
+}
 
 export function json(data: unknown, status = 200): Response {
   return Response.json(data, {
@@ -43,15 +51,7 @@ export function isResponse(value: unknown): value is Response {
 }
 
 export async function ensureSeed(stage: Stage): Promise<void> {
-  const id = stage === "preview" ? "tech_yuki_preview" : "tech_yuki";
-  await sql(
-    `insert into technicians (id, stage, name)
-     select $1, $2, 'Yuki'
-     where not exists (select 1 from technicians where stage = $2)
-     on conflict (id) do nothing`,
-    [id, stage],
-  );
-  await seedAccounts(stage);
+  await seedSalon(stage);
 }
 
 export function dataStage(): Stage {
@@ -73,21 +73,37 @@ async function viewer(request: Request): Promise<Viewer | Response> {
     }
     const stage: Stage = identity.stage === "preview" ? "preview" : "production";
     await ensureSeed(stage);
-    return { sub: String(identity.sub), stage, kind: String(identity.kind), username: "", displayName: "", role: "" };
+    return {
+      sub: String(identity.sub),
+      stage,
+      kind: String(identity.kind),
+      username: "",
+      displayName: "",
+      role: "",
+      technicianId: null,
+    };
   }
   const stage = dataStage();
   await ensureSeed(stage);
   const sessionId = readCookie(request);
   const user = sessionId ? await userFromSession(sessionId, stage) : null;
   if (!user) return json({ error: "请先输入账号和密码", code: "login" }, 401);
-  return { sub: user.id, stage: user.stage, kind: "person", username: user.username, displayName: user.displayName, role: user.role };
+  return {
+    sub: user.id,
+    stage: user.stage,
+    kind: "person",
+    username: user.username,
+    displayName: user.displayName,
+    role: user.role,
+    technicianId: user.technicianId,
+  };
 }
 
 export async function begin(request: Request): Promise<Viewer | Response> {
   await connection();
   if (request.method !== "GET" && request.method !== "HEAD") {
     if (request.headers.get("x-nail-book") !== "1") {
-      return json({ error: "请从甲记页面操作" }, 403);
+      return json({ error: "请从 Kitro 页面操作" }, 403);
     }
   }
   const missing = databaseMissing();

@@ -1,8 +1,8 @@
 import type { Metadata } from "next";
-import { LedgerScreen } from "@/components/ledger-screen";
+import { redirect } from "next/navigation";
 
-export const metadata: Metadata = { title: "账本" };
+export const metadata: Metadata = { title: "报表" };
 
 export default function LedgerPage() {
-  return <LedgerScreen />;
+  redirect("/reports");
 }

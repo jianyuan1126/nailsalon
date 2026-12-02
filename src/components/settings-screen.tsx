@@ -2,10 +2,13 @@
 
 import { useState } from "react";
 import { api } from "@/lib/api-client";
+import { isAdmin } from "@/lib/access";
+import { formatStamp } from "@/lib/format";
+import type { AuditEntry } from "@/lib/types";
 import { useQuery } from "@/components/gate";
 import { BigButton, ErrorBlock, Field, LoadingBlock, PageHeading, TextInput } from "@/components/widgets";
 
-type Account = { username: string; displayName: string; role: string };
+type Account = { username: string; displayName: string; role: string; technicianId: string | null };
 
 export function SettingsScreen() {
   const { data, error, loading, reload } = useQuery<Account>("/api/session");
@@ -90,6 +93,25 @@ export function SettingsScreen() {
           {saving ? "正在保存…" : "保存新密码"}
         </BigButton>
       </form>
+      {isAdmin(data.role) ? <AuditList /> : null}
     </div>
+  );
+}
+
+function AuditList() {
+  const query = useQuery<{ entries: AuditEntry[] }>("/api/audit");
+  if (query.loading && !query.data) return <p className="text-sm text-muted-foreground">正在读取操作记录…</p>;
+  if (query.error || !query.data) return null;
+  return (
+    <section className="grid gap-2">
+      <h2 className="font-heading text-2xl">操作记录</h2>
+      {query.data.entries.length === 0 ? <p className="text-sm text-muted-foreground">还没有记录。</p> : null}
+      {query.data.entries.map((entry) => (
+        <p key={entry.id} className="text-sm text-muted-foreground">
+          {formatStamp(entry.createdAt)} · {entry.actorName || "店里"} · {entry.action}
+          {entry.detail ? ` · ${entry.detail}` : ""}
+        </p>
+      ))}
+    </section>
   );
 }

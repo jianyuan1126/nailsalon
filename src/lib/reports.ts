@@ -1,0 +1,225 @@
+import { sql } from "@/lib/db";
+import { zonedDate } from "@/lib/format";
+import type { PayMethod, Stage } from "@/lib/types";
+
+function asInt(value: unknown): number {
+  const number = typeof value === "number" ? value : typeof value === "string" ? Number(value) : NaN;
+  return Number.isFinite(number) ? Math.trunc(number) : 0;
+}
+
+function iso(value: unknown): string {
+  if (value instanceof Date) return value.toISOString();
+  return String(value);
+}
+
+export type Report = {
+  from: string;
+  to: string;
+  revenueCents: number;
+  cashCents: number;
+  tngCents: number;
+  paymentCount: number;
+  completedAppointments: number;
+  cancelledAppointments: number;
+  staff: { id: string; name: string; revenueCents: number; payments: number }[];
+  services: { name: string; count: number; revenueCents: number }[];
+  customers: { id: string; name: string; spentCents: number; visits: number }[];
+  daily: { date: string; revenueCents: number }[];
+  transactions: {
+    id: string;
+    paidAt: string;
+    customerName: string;
+    technicianName: string;
+    method: PayMethod;
+    status: string;
+    totalCents: number;
+    items: string;
+  }[];
+};
+
+export async function buildReport(
+  stage: Stage,
+  from: string,
+  to: string,
+  technicianId: string | null,
+): Promise<Report> {
+  const start = new Date(`${from}T00:00:00+08:00`).toISOString();
+  const end = new Date(`${to}T00:00:00+08:00`).toISOString();
+  const [payments, counts, staff, services, customers, lines] = await Promise.all([
+    sql<{ method: string; total_cents: number; paid_at: Date | string }>(
+      `select method, total_cents, paid_at from payments
+       where stage = $1 and status = 'paid' and paid_at >= $2 and paid_at < $3
+         and ($4::text is null or technician_id = $4)`,
+      [stage, start, end, technicianId],
+    ),
+    sql<{ status: string; count: number }>(
+      `select status, count(*)::int as count from appointments
+       where stage = $1 and starts_at >= $2 and starts_at < $3
+         and ($4::text is null or technician_id = $4)
+       group by status`,
+      [stage, start, end, technicianId],
+    ),
+    sql<{ id: string; name: string; revenue: number; payments: number }>(
+      `select t.id, t.name,
+              coalesce(sum(p.total_cents), 0)::int as revenue,
+              count(p.id)::int as payments
+       from technicians t
+       left join payments p on p.technician_id = t.id and p.stage = t.stage and p.status = 'paid'
+         and p.paid_at >= $2 and p.paid_at < $3
+       where t.stage = $1 and ($4::text is null or t.id = $4)
+       group by t.id, t.name
+       order by revenue desc, t.name asc`,
+      [stage, start, end, technicianId],
+    ),
+    sql<{ name: string; count: number; revenue: number }>(
+      `select i.label as name, count(*)::int as count, coalesce(sum(i.amount_cents), 0)::int as revenue
+       from payment_items i
+       join payments p on p.id = i.payment_id
+       where p.stage = $1 and p.status = 'paid' and p.paid_at >= $2 and p.paid_at < $3
+         and ($4::text is null or p.technician_id = $4)
+       group by i.label
+       order by count desc, revenue desc
+       limit 20`,
+      [stage, start, end, technicianId],
+    ),
+    sql<{ id: string; name: string; spent: number; visits: number }>(
+      `select c.id, c.name, coalesce(sum(p.total_cents), 0)::int as spent, count(p.id)::int as visits
+       from customers c
+       join payments p on p.customer_id = c.id and p.stage = c.stage and p.status = 'paid'
+         and p.paid_at >= $2 and p.paid_at < $3
+       where c.stage = $1 and ($4::text is null or p.technician_id = $4)
+       group by c.id, c.name
+       order by spent desc
+       limit 30`,
+      [stage, start, end, technicianId],
+    ),
+    sql<{
+      id: string;
+      paid_at: Date | string;
+      customer_name: string;
+      technician_name: string;
+      method: string;
+      status: string;
+      total_cents: number;
+      label: string | null;
+    }>(
+      `select p.id, p.paid_at, c.name as customer_name, t.name as technician_name,
+              p.method, p.status, p.total_cents, i.label
+       from payments p
+       join customers c on c.id = p.customer_id
+       join technicians t on t.id = p.technician_id
+       left join payment_items i on i.payment_id = p.id
+       where p.stage = $1 and p.paid_at >= $2 and p.paid_at < $3
+         and ($4::text is null or p.technician_id = $4)
+       order by p.paid_at desc, i.position asc
+       limit 800`,
+      [stage, start, end, technicianId],
+    ),
+  ]);
+
+  const dailyMap = new Map<string, number>();
+  let cash = 0;
+  let tng = 0;
+  for (const row of payments) {
+    const amount = asInt(row.total_cents);
+    if (row.method === "cash") cash += amount;
+    else tng += amount;
+    const date = zonedDate(iso(row.paid_at));
+    dailyMap.set(date, (dailyMap.get(date) ?? 0) + amount);
+  }
+  const countOf = (status: string) => asInt(counts.find((row) => row.status === status)?.count);
+  const transactions: Report["transactions"] = [];
+  const seen = new Map<string, Report["transactions"][number]>();
+  for (const row of lines) {
+    const id = String(row.id);
+    let transaction = seen.get(id);
+    if (!transaction) {
+      transaction = {
+        id,
+        paidAt: iso(row.paid_at),
+        customerName: String(row.customer_name),
+        technicianName: String(row.technician_name),
+        method: row.method === "tng" ? "tng" : "cash",
+        status: String(row.status),
+        totalCents: asInt(row.total_cents),
+        items: "",
+      };
+      seen.set(id, transaction);
+      transactions.push(transaction);
+    }
+    if (row.label) transaction.items = transaction.items ? `${transaction.items}、${row.label}` : String(row.label);
+  }
+
+  return {
+    from,
+    to,
+    revenueCents: cash + tng,
+    cashCents: cash,
+    tngCents: tng,
+    paymentCount: payments.length,
+    completedAppointments: countOf("completed"),
+    cancelledAppointments: countOf("cancelled"),
+    staff: staff.map((row) => ({
+      id: String(row.id),
+      name: String(row.name),
+      revenueCents: asInt(row.revenue),
+      payments: asInt(row.payments),
+    })),
+    services: services.map((row) => ({
+      name: String(row.name),
+      count: asInt(row.count),
+      revenueCents: asInt(row.revenue),
+    })),
+    customers: customers.map((row) => ({
+      id: String(row.id),
+      name: String(row.name),
+      spentCents: asInt(row.spent),
+      visits: asInt(row.visits),
+    })),
+    daily: [...dailyMap.entries()]
+      .sort((a, b) => a[0].localeCompare(b[0]))
+      .map(([date, revenueCents]) => ({ date, revenueCents })),
+    transactions,
+  };
+}
+
+function csvCell(value: string | number): string {
+  const text = String(value);
+  if (/[",\n]/.test(text)) return `"${text.replace(/"/g, '""')}"`;
+  return text;
+}
+
+export function reportCsv(report: Report): string {
+  const lines = [
+    ["从", report.from],
+    ["到", report.to],
+    ["营业额", (report.revenueCents / 100).toFixed(2)],
+    ["现金", (report.cashCents / 100).toFixed(2)],
+    ["TnG", (report.tngCents / 100).toFixed(2)],
+    ["收款笔数", report.paymentCount],
+    ["已完成预约", report.completedAppointments],
+    ["已取消预约", report.cancelledAppointments],
+    [],
+    ["美甲师", "营业额", "笔数"],
+    ...report.staff.map((row) => [row.name, (row.revenueCents / 100).toFixed(2), row.payments]),
+    [],
+    ["项目", "次数", "金额"],
+    ...report.services.map((row) => [row.name, row.count, (row.revenueCents / 100).toFixed(2)]),
+    [],
+    ["顾客", "消费", "次数"],
+    ...report.customers.map((row) => [row.name, (row.spentCents / 100).toFixed(2), row.visits]),
+    [],
+    ["日期", "单号", "顾客", "美甲师", "项目", "合计", "方式", "状态"],
+    ...report.transactions.map((row) => [
+      row.paidAt,
+      row.id,
+      row.customerName,
+      row.technicianName,
+      row.items,
+      (row.totalCents / 100).toFixed(2),
+      row.method === "cash" ? "现金" : "TnG",
+      row.status === "void" ? "已撤销" : "已收",
+    ]),
+  ];
+  return `\uFEFF${lines.map((line) => line.map(csvCell).join(",")).join("\r\n")}`;
+}

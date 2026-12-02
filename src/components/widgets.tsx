@@ -7,7 +7,9 @@ import { cn } from "cn";
 import { formatRM } from "@/lib/money";
 
 export const controlClass =
-  "h-12 w-full rounded-2xl border border-input bg-card px-3.5 text-base text-foreground outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/40 md:text-base";
+  "h-12 w-full rounded-[10px] border border-input bg-card px-3.5 text-base text-foreground outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/40 md:text-base";
+
+export const selectClass = `${controlClass} select-chevron appearance-none bg-[image:var(--select-chevron)] bg-no-repeat bg-[length:1rem] bg-[position:right_0.7rem_center] pr-9`;
 
 export function BigButton({ className, ...props }: React.ComponentProps<typeof Button>) {
   return <Button className={cn("h-12 rounded-full px-5 text-base", className)} {...props} />;

@@ -1,3 +1,4 @@
+import { isAdmin } from "@/lib/access";
 import { insertPayment, listPayments } from "@/lib/data";
 import { addDays, monthStart, salonToday, zonedRange } from "@/lib/format";
 import { isResponse, json, readJson, route } from "@/lib/guard";
@@ -9,9 +10,10 @@ export const GET = route(async (request, viewer) => {
   if (range !== "today" && range !== "month" && range !== "all") {
     return json({ error: "日期范围不对" }, 400);
   }
-  const technicianId = params.get("technician");
-  const technician = technicianId ? cleanId(technicianId) : null;
-  if (technicianId && !technician) return json({ error: "找不到这位美甲师" }, 400);
+  const requested = params.get("technician");
+  const technician = requested ? cleanId(requested) : null;
+  if (requested && !technician) return json({ error: "找不到这位美甲师" }, 400);
+  const scoped = isAdmin(viewer.role) ? technician : viewer.technicianId;
   const today = salonToday();
   const bounds =
     range === "all"
@@ -22,7 +24,7 @@ export const GET = route(async (request, viewer) => {
   const payments = await listPayments(viewer.stage, {
     start: bounds.start,
     end: bounds.end,
-    technicianId: technician,
+    technicianId: scoped,
   });
   return json({ range, payments });
 });
@@ -35,8 +37,7 @@ export const POST = route(async (request, viewer) => {
   const technicianId = cleanId(body.technicianId);
   const method = cleanMethod(body.method);
   const items = cleanItems(body.items);
-  const appointmentId =
-    body.appointmentId == null || body.appointmentId === "" ? null : cleanId(body.appointmentId);
+  const appointmentId = body.appointmentId == null || body.appointmentId === "" ? null : cleanId(body.appointmentId);
   if (!customerId) return json({ error: "请选择顾客" }, 400);
   if (!technicianId) return json({ error: "请选择美甲师" }, 400);
   if (!method) return json({ error: "请选择现金或 TnG" }, 400);
@@ -44,12 +45,13 @@ export const POST = route(async (request, viewer) => {
   if (body.appointmentId != null && body.appointmentId !== "" && !appointmentId) {
     return json({ error: "找不到这场预约" }, 400);
   }
-  const result = await insertPayment(viewer.stage, {
+  const result = await insertPayment(viewer.stage, viewer.sub, {
     customerId,
     technicianId,
     appointmentId,
     method,
     items,
+    allowOverride: isAdmin(viewer.role),
   });
   if ("error" in result) return json({ error: result.error }, 400);
   return json(result, 201);

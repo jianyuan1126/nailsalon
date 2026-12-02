@@ -36,3 +36,16 @@ export async function api<T>(path: string, init?: RequestInit): Promise<T> {
   }
   return data as T;
 }
+
+export async function apiForm<T>(path: string, body: FormData): Promise<T> {
+  const headers = new Headers();
+  headers.set("x-nail-book", "1");
+  const response = await fetch(path, { method: "POST", body, headers, cache: "no-store" });
+  const data = (await response.json().catch(() => null)) as { error?: unknown; code?: unknown } | null;
+  if (!response.ok) {
+    const message = data && typeof data.error === "string" ? data.error : "没有完成，请再试一次";
+    const code = data && typeof data.code === "string" ? data.code : undefined;
+    throw new ApiError(response.status, message, code);
+  }
+  return data as T;
+}

@@ -3,7 +3,8 @@
 import { useState } from "react";
 import { api } from "@/lib/api-client";
 import type { Customer } from "@/lib/types";
-import { BigButton, controlClass, Field, TextInput } from "@/components/widgets";
+import { BigButton, controlClass, Field, selectClass, TextInput } from "@/components/widgets";
+import { Textarea } from "@/components/ui/textarea";
 import {
   Dialog,
   DialogContent,
@@ -17,6 +18,7 @@ export type CustomerDraft = {
   phone: string;
   birthMonth: string;
   birthDay: string;
+  notes: string;
 };
 
 export const emptyCustomerDraft = (): CustomerDraft => ({
@@ -24,6 +26,7 @@ export const emptyCustomerDraft = (): CustomerDraft => ({
   phone: "",
   birthMonth: "",
   birthDay: "",
+  notes: "",
 });
 
 function daysInMonth(month: number): number {
@@ -41,7 +44,7 @@ export function CustomerDialog({
   open: boolean;
   onOpenChange: (open: boolean) => void;
   customer?: Customer | null;
-  onSaved: (customer: Customer, duplicatePhone: boolean) => void;
+  onSaved: (customer: Customer) => void;
 }) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -54,8 +57,8 @@ export function CustomerDialog({
           <CustomerForm
             key={customer?.id ?? "new"}
             customer={customer}
-            onSaved={(saved, duplicatePhone) => {
-              onSaved(saved, duplicatePhone);
+            onSaved={(saved) => {
+              onSaved(saved);
               onOpenChange(false);
             }}
           />
@@ -70,15 +73,16 @@ function CustomerForm({
   onSaved,
 }: {
   customer?: Customer | null;
-  onSaved: (customer: Customer, duplicatePhone: boolean) => void;
+  onSaved: (customer: Customer) => void;
 }) {
   const [draft, setDraft] = useState<CustomerDraft>(() =>
     customer
       ? {
           name: customer.name,
           phone: customer.phone,
-          birthMonth: String(customer.birthMonth),
-          birthDay: String(customer.birthDay),
+          birthMonth: customer.birthMonth == null ? "" : String(customer.birthMonth),
+          birthDay: customer.birthDay == null ? "" : String(customer.birthDay),
+          notes: customer.notes,
         }
       : emptyCustomerDraft(),
   );
@@ -96,17 +100,18 @@ function CustomerForm({
         phone: draft.phone,
         birthMonth: Number(draft.birthMonth),
         birthDay: Number(draft.birthDay),
+        notes: draft.notes,
       };
       const result = customer
-        ? await api<{ customer: Customer; duplicatePhone: boolean }>(`/api/customers/${customer.id}`, {
+        ? await api<{ customer: Customer }>(`/api/customers/${customer.id}`, {
             method: "PATCH",
             body: JSON.stringify(payload),
           })
-        : await api<{ customer: Customer; duplicatePhone: boolean }>("/api/customers", {
+        : await api<{ customer: Customer }>("/api/customers", {
             method: "POST",
             body: JSON.stringify(payload),
           });
-      onSaved(result.customer, result.duplicatePhone);
+      onSaved(result.customer);
     } catch (err) {
       setError(err instanceof Error ? err.message : "没有存成");
     } finally {
@@ -146,7 +151,7 @@ function CustomerForm({
             <Field label="生日 · 月" htmlFor="birth-month">
               <select
                 id="birth-month"
-                className={controlClass}
+                className={selectClass}
                 value={draft.birthMonth}
                 required
                 onChange={(event) => {
@@ -170,7 +175,7 @@ function CustomerForm({
             <Field label="生日 · 日" htmlFor="birth-day">
               <select
                 id="birth-day"
-                className={controlClass}
+                className={selectClass}
                 value={draft.birthDay}
                 required
                 onChange={(event) => setDraft({ ...draft, birthDay: event.target.value })}
@@ -184,6 +189,9 @@ function CustomerForm({
               </select>
             </Field>
           </div>
+          <Field label="备注" htmlFor="customer-notes">
+            <Textarea id="customer-notes" value={draft.notes} onChange={(event) => setDraft({ ...draft, notes: event.target.value })} className={controlClass} />
+          </Field>
           {error ? <p className="text-sm text-destructive">{error}</p> : null}
           <BigButton type="submit" disabled={saving}>
             {saving ? "正在保存…" : "保存"}

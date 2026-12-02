@@ -1,7 +1,10 @@
 import { json, route } from "@/lib/guard";
-import { birthdayNotices } from "@/lib/data";
+import { listBirthdayReminders } from "@/lib/reminders";
 
 export const GET = route(async (_request, viewer) => {
-  const birthdays = await birthdayNotices(viewer.stage);
-  return json({ count: birthdays.length, birthdays });
+  const birthdays = await listBirthdayReminders(viewer.stage);
+  return json({
+    count: birthdays.filter((notice) => !notice.contactedAt).length,
+    birthdays,
+  });
 });
