@@ -179,7 +179,7 @@ function MonthGrid({
             type="button"
             onClick={() => onSelect(day)}
             aria-label={`${Number(day.slice(5, 7))}月${Number(day.slice(8))}日，${rows.length}场预约`}
-            className={`flex min-h-0 flex-col overflow-hidden rounded-2xl px-1.5 py-1 text-left ${
+            className={`flex min-h-0 flex-col overflow-hidden rounded-[10px] px-1.5 py-1 text-left ${
               inMonth ? "bg-card" : "bg-muted/40 text-muted-foreground"
             } ${day === pickedDay ? "ring-2 ring-primary" : day === today ? "ring-1 ring-primary" : ""}`}
           >

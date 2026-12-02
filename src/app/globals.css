@@ -175,4 +175,10 @@
     background-position: right 0.7rem center;
     background-size: 1rem;
   }
+
+  input[type="date"],
+  input[type="time"] {
+    min-width: 0;
+    max-width: 100%;
+  }
 }

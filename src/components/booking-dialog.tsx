@@ -36,8 +36,8 @@ export function BookingDialog({
 }) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-lg">
-        <DialogHeader>
+      <DialogContent className="w-[min(28rem,calc(100%-1.5rem))]">
+        <DialogHeader className="pr-8">
           <DialogTitle>{appointment ? "改预约" : "新预约"}</DialogTitle>
           <DialogDescription>选顾客、美甲师和项目。结束时间按项目时长相加。</DialogDescription>
         </DialogHeader>
@@ -157,7 +157,7 @@ function BookingForm({
 
   return (
     <form
-      className="grid gap-3"
+      className="grid min-w-0 gap-3"
       onSubmit={(event) => {
         event.preventDefault();
         void save();
@@ -165,10 +165,10 @@ function BookingForm({
     >
       {appointment ? null : (
         <div className="flex gap-2">
-          <Button type="button" variant={walkIn ? "outline" : "default"} className="rounded-full" onClick={() => setWalkIn(false)}>
+          <Button type="button" variant={walkIn ? "outline" : "default"} className="rounded-[10px]" onClick={() => setWalkIn(false)}>
             老顾客
           </Button>
-          <Button type="button" variant={walkIn ? "default" : "outline"} className="rounded-full" onClick={() => setWalkIn(true)}>
+          <Button type="button" variant={walkIn ? "default" : "outline"} className="rounded-[10px]" onClick={() => setWalkIn(true)}>
             Walk In
           </Button>
         </div>
@@ -185,7 +185,7 @@ function BookingForm({
       ) : (
         <Field label="顾客">
           {customers.find((customer) => customer.id === customerId) ? (
-            <div className="flex items-center justify-between rounded-2xl bg-secondary px-3 py-2">
+            <div className="flex min-w-0 items-center justify-between gap-2 rounded-[10px] bg-secondary px-3 py-2">
               <span className="font-medium">{customers.find((customer) => customer.id === customerId)?.name}</span>
               {appointment ? null : (
                 <Button type="button" variant="ghost" onClick={() => setCustomerId("")}>
@@ -197,12 +197,12 @@ function BookingForm({
             <div className="grid gap-2">
               <TextInput value={query} onChange={(event) => setQuery(event.target.value)} placeholder="搜名字或手机号" aria-label="搜索顾客" />
               {filtered.map((customer) => (
-                <button key={customer.id} type="button" className="rounded-2xl bg-muted px-3 py-2 text-left" onClick={() => setCustomerId(customer.id)}>
+                <button key={customer.id} type="button" className="rounded-[10px] bg-muted px-3 py-2 text-left" onClick={() => setCustomerId(customer.id)}>
                   {customer.name}
                   <span className="ml-2 text-sm text-muted-foreground">{customer.phone}</span>
                 </button>
               ))}
-              <Button type="button" variant="outline" className="rounded-full" onClick={() => setCustomerOpen(true)}>
+              <Button type="button" variant="outline" className="rounded-[10px]" onClick={() => setCustomerOpen(true)}>
                 新顾客
               </Button>
             </div>
@@ -212,18 +212,18 @@ function BookingForm({
       <Field label="美甲师">
         <div className="flex flex-wrap gap-2">
           {active.map((person) => (
-            <Button key={person.id} type="button" variant={person.id === technicianId ? "default" : "outline"} className="rounded-full" onClick={() => setTechnicianId(person.id)}>
+            <Button key={person.id} type="button" variant={person.id === technicianId ? "default" : "outline"} className="rounded-[10px]" onClick={() => setTechnicianId(person.id)}>
               {person.name}
             </Button>
           ))}
         </div>
       </Field>
-      <div className="grid grid-cols-2 gap-3">
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <Field label="日期" htmlFor="book-date">
-          <TextInput id="book-date" type="date" value={date} onChange={(event) => setDate(event.target.value)} required />
+          <TextInput id="book-date" type="date" value={date} onChange={(event) => setDate(event.target.value)} required className="min-w-0" />
         </Field>
         <Field label="开始" htmlFor="book-start">
-          <TextInput id="book-start" type="time" value={start} onChange={(event) => setStart(event.target.value)} required />
+          <TextInput id="book-start" type="time" value={start} onChange={(event) => setStart(event.target.value)} required className="min-w-0" />
         </Field>
       </div>
       <div className="grid gap-2">
@@ -232,7 +232,7 @@ function BookingForm({
             <p className="mb-1 text-xs text-muted-foreground">{group.name}</p>
             <div className="flex flex-wrap gap-2">
               {group.services.map((service) => (
-                <Button key={service.id} type="button" variant={picked.includes(service.id) ? "default" : "outline"} className="rounded-full" onClick={() => toggle(service.id)}>
+                <Button key={service.id} type="button" variant={picked.includes(service.id) ? "default" : "outline"} className="h-auto min-h-9 max-w-full rounded-[10px] px-3 whitespace-normal" onClick={() => toggle(service.id)}>
                   {service.name}
                   {service.priceCents != null ? ` ${formatRM(service.priceCents)}` : ""}
                 </Button>
@@ -265,7 +265,7 @@ function BookingForm({
       <Field label="状态">
         <div className="flex flex-wrap gap-2">
           {(appointment ? (Object.keys(STATUS_LABEL) as AppointmentStatus[]) : (["pending", "confirmed"] as AppointmentStatus[])).map((item) => (
-            <Button key={item} type="button" variant={status === item ? "default" : "outline"} className="rounded-full" onClick={() => setStatus(item)}>
+            <Button key={item} type="button" variant={status === item ? "default" : "outline"} className="rounded-[10px]" onClick={() => setStatus(item)}>
               {STATUS_LABEL[item]}
             </Button>
           ))}
@@ -275,7 +275,7 @@ function BookingForm({
         <Textarea id="book-note" value={note} onChange={(event) => setNote(event.target.value)} className={controlClass} />
       </Field>
       {error ? <p className="text-sm text-destructive">{error}</p> : null}
-      <BigButton type="submit" disabled={saving || chosen.length === 0}>
+      <BigButton type="submit" className="rounded-[10px]" disabled={saving || chosen.length === 0}>
         {saving ? "正在保存…" : "保存预约"}
       </BigButton>
       <CustomerDialog
