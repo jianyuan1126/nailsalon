@@ -11,6 +11,7 @@ import { LeaveDialog } from "@/components/leave-dialog";
 import { useQuery } from "@/components/gate";
 import { BigButton, ErrorBlock, LoadingBlock, PageHeading } from "@/components/widgets";
 import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 
 const WEEKDAYS = ["一", "二", "三", "四", "五", "六", "日"];
 
@@ -20,6 +21,7 @@ export function BookScreen() {
   const [pickedDay, setPickedDay] = useState(today);
   const [technicianId, setTechnicianId] = useState("");
   const [open, setOpen] = useState(false);
+  const [dayOpen, setDayOpen] = useState(false);
   const [leaveOpen, setLeaveOpen] = useState(false);
   const [editing, setEditing] = useState<Appointment | null>(null);
   const [slot, setSlot] = useState<{ date: string; start: string; technicianId: string } | null>(null);
@@ -130,52 +132,70 @@ export function BookScreen() {
           </Button>
         ))}
       </div>
-      <section className="grid gap-2">
-        <h2 className="font-heading text-xl">
-          {Number(pickedDay.slice(5, 7))}月{Number(pickedDay.slice(8))}日
-          {pickedDay === today ? " · 今天" : ""}
-        </h2>
-        {dayLeave.map((row) => (
-          <div key={row.id} className="flex items-center justify-between gap-3 rounded-[10px] bg-secondary px-3 py-2 text-sm">
-            <span>
-              {names.get(row.technicianId) ?? "美甲师"} 休假
-              {row.startsOn === row.endsOn ? "" : ` · ${row.startsOn} 至 ${row.endsOn}`}
-              {row.note ? ` · ${row.note}` : ""}
-            </span>
-            {admin ? (
-              <button type="button" className="shrink-0 text-destructive" onClick={() => void cancelLeave(row.id)}>
-                取消
-              </button>
-            ) : null}
-          </div>
-        ))}
-        {picked.length === 0 ? <p className="text-sm text-muted-foreground">这一天没有预约。</p> : null}
-        {picked.map((appointment) => {
-          const work = appointment.services.map((service) => service.name).join("、");
-          return (
-            <button
-              key={appointment.id}
-              type="button"
-              onClick={() => edit(appointment)}
-              className="flex flex-wrap items-baseline gap-x-3 gap-y-1 rounded-2xl bg-card px-3 py-2 text-left text-sm ring-1 ring-foreground/5"
-            >
-              <span className="tabular-nums">
-                {zonedClock(appointment.startsAt)}–{zonedClock(appointment.endsAt)}
-              </span>
-              <span className="font-medium">{appointment.customerName}</span>
-              {appointment.label ? (
-                <span className="inline-flex items-center gap-1 text-muted-foreground">
-                  <span className="size-2 shrink-0 rounded-full" style={{ backgroundColor: LABEL_COLORS[appointment.label.color] }} />
-                  {appointment.label.name}
+      <MonthGrid
+        today={today}
+        anchor={date}
+        pickedDay={pickedDay}
+        appointments={appointments}
+        leave={leave}
+        names={names}
+        onSelect={(day) => {
+          setPickedDay(day);
+          setDayOpen(true);
+        }}
+      />
+      <Dialog open={dayOpen} onOpenChange={setDayOpen}>
+        <DialogContent>
+          <DialogHeader className="pr-8">
+            <DialogTitle>
+              {Number(pickedDay.slice(5, 7))}月{Number(pickedDay.slice(8))}日
+              {pickedDay === today ? " · 今天" : ""}
+            </DialogTitle>
+            <DialogDescription>这一天的休假和预约。点一条可以修改。</DialogDescription>
+          </DialogHeader>
+          <div className="grid gap-2">
+            {dayLeave.map((row) => (
+              <div key={row.id} className="flex items-center justify-between gap-3 rounded-[10px] bg-secondary px-3 py-2 text-sm">
+                <span>
+                  {names.get(row.technicianId) ?? "美甲师"} 休假
+                  {row.startsOn === row.endsOn ? "" : ` · ${row.startsOn} 至 ${row.endsOn}`}
+                  {row.note ? ` · ${row.note}` : ""}
                 </span>
-              ) : null}
-              <span className="text-muted-foreground">{appointment.technicianName}</span>
-              <span className="min-w-0 flex-1">{work || "未选项目"}</span>
-            </button>
-          );
-        })}
-      </section>
-      <MonthGrid today={today} anchor={date} pickedDay={pickedDay} appointments={appointments} leave={leave} names={names} onSelect={setPickedDay} />
+                {admin ? (
+                  <button type="button" className="shrink-0 text-destructive" onClick={() => void cancelLeave(row.id)}>
+                    取消
+                  </button>
+                ) : null}
+              </div>
+            ))}
+            {picked.length === 0 ? <p className="text-sm text-muted-foreground">这一天没有预约。</p> : null}
+            {picked.map((appointment) => {
+              const work = appointment.services.map((service) => service.name).join("、");
+              return (
+                <button
+                  key={appointment.id}
+                  type="button"
+                  onClick={() => edit(appointment)}
+                  className="grid gap-1 rounded-[10px] bg-card px-3 py-2 text-left text-sm ring-1 ring-foreground/5"
+                >
+                  <span className="tabular-nums">
+                    {zonedClock(appointment.startsAt)}–{zonedClock(appointment.endsAt)}
+                  </span>
+                  <span className="font-medium">{appointment.customerName}</span>
+                  <span className="text-muted-foreground">
+                    {appointment.technicianName}
+                    {appointment.label ? ` · ${appointment.label.name}` : ""}
+                    {work ? ` · ${work}` : ""}
+                  </span>
+                </button>
+              );
+            })}
+            <BigButton type="button" className="rounded-[10px]" onClick={() => bookAt(pickedDay)}>
+              这天新预约
+            </BigButton>
+          </div>
+        </DialogContent>
+      </Dialog>
       <BookingDialog
         open={open}
         onOpenChange={setOpen}
@@ -217,7 +237,7 @@ function MonthGrid({
   const days = Array.from({ length: 42 }, (_, index) => addDays(start, index));
   const month = anchor.slice(0, 7);
   return (
-    <div className="grid w-full h-[calc(100svh-22rem)] min-h-[24rem] grid-cols-7 grid-rows-[auto_repeat(6,minmax(0,1fr))] gap-0.5">
+    <div className="grid w-full grid-cols-7 grid-rows-[auto_repeat(6,minmax(6.25rem,1fr))] gap-0.5">
       {WEEKDAYS.map((label) => (
         <div key={label} className="px-1 text-center text-xs text-muted-foreground">
           {label}
@@ -235,14 +255,14 @@ function MonthGrid({
             type="button"
             onClick={() => onSelect(day)}
             aria-label={`${Number(day.slice(5, 7))}月${Number(day.slice(8))}日，${rows.length}场预约，${off.length}人休假`}
-            className={`flex min-h-0 min-w-0 flex-col overflow-hidden rounded-md px-0.5 py-0.5 text-left ${
+            className={`flex min-h-[6.25rem] min-w-0 flex-col overflow-hidden rounded-md px-0.5 py-0.5 text-left ${
               inMonth ? "bg-card" : "bg-muted/40 text-muted-foreground"
             } ${day === pickedDay ? "ring-2 ring-primary" : day === today ? "ring-1 ring-primary" : ""}`}
           >
             <span className="px-0.5 text-xs leading-4">{Number(day.slice(8))}</span>
             <span className="mt-0.5 grid min-w-0 gap-0.5">
               {off.map((row) => (
-                <span key={row.id} className="block min-w-0 rounded-[3px] bg-[#6f625b] px-0.5 py-0.5 text-[10px] leading-3 break-words text-white">
+                <span key={row.id} className="block min-w-0 rounded-[3px] bg-[#6f625b] px-0.5 py-0.5 text-[10px] leading-[1.15] break-words text-white">
                   休假
                   <span className="block">{names.get(row.technicianId) ?? ""}</span>
                 </span>
@@ -250,7 +270,7 @@ function MonthGrid({
               {rows.map((appointment) => (
                 <span
                   key={appointment.id}
-                  className="block min-w-0 rounded-[3px] px-0.5 py-0.5 text-[10px] leading-3 break-words text-white"
+                  className="block min-w-0 rounded-[3px] px-0.5 py-0.5 text-[10px] leading-[1.15] [overflow-wrap:anywhere] text-white"
                   style={{ backgroundColor: appointment.label ? LABEL_COLORS[appointment.label.color] : "#b76e79" }}
                 >
                   <span className="block tabular-nums">{zonedClock(appointment.startsAt)}</span>
