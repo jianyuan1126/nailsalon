@@ -149,15 +149,19 @@ export async function buildReport(
       id: string;
       paid_at: Date | string;
       customer_name: string;
+      technician_id: string;
       technician_name: string;
       method: string;
       status: string;
       total_cents: number;
       label: string | null;
+      amount_cents: number | null;
+      item_technician_id: string | null;
       item_technician_name: string | null;
     }>(
-      `select p.id, p.paid_at, c.name as customer_name, t.name as technician_name,
-              p.method, p.status, p.total_cents, i.label, it.name as item_technician_name
+      `select p.id, p.paid_at, c.name as customer_name, p.technician_id, t.name as technician_name,
+              p.method, p.status, p.total_cents, i.label, i.amount_cents,
+              i.technician_id as item_technician_id, it.name as item_technician_name
        from payments p
        join customers c on c.id = p.customer_id
        join technicians t on t.id = p.technician_id
@@ -200,6 +204,14 @@ export async function buildReport(
   const transactions: Report["transactions"] = [];
   const seen = new Map<string, Report["transactions"][number]>();
   for (const row of lines) {
+    const itemTechnicianId = row.item_technician_id == null ? null : String(row.item_technician_id);
+    if (technicianId) {
+      if (itemTechnicianId) {
+        if (itemTechnicianId !== technicianId) continue;
+      } else if (String(row.technician_id) !== technicianId) {
+        continue;
+      }
+    }
     const id = String(row.id);
     let transaction = seen.get(id);
     if (!transaction) {
@@ -207,18 +219,21 @@ export async function buildReport(
         id,
         paidAt: iso(row.paid_at),
         customerName: String(row.customer_name),
-        technicianName: String(row.technician_name),
+        technicianName: technicianId && row.item_technician_name ? String(row.item_technician_name) : String(row.technician_name),
         method: row.method === "tng" ? "tng" : "cash",
         status: String(row.status),
-        totalCents: asInt(row.total_cents),
+        totalCents: technicianId ? 0 : asInt(row.total_cents),
         items: "",
       };
       seen.set(id, transaction);
       transactions.push(transaction);
     }
     if (row.label) {
+      if (technicianId) transaction.totalCents += asInt(row.amount_cents);
       const label = row.item_technician_name ? `${row.label} ${row.item_technician_name}` : String(row.label);
       transaction.items = transaction.items ? `${transaction.items}、${label}` : label;
+    } else if (technicianId && transaction.totalCents === 0) {
+      transaction.totalCents = asInt(row.total_cents);
     }
   }
 

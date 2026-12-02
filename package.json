@@ -7,7 +7,7 @@
     "build": "next build && node scripts/migrate.mjs",
     "start": "env -u DATABASE_URL next start -H 127.0.0.1 -p 3847",
     "lint": "eslint",
-    "test": "node --experimental-strip-types --test src/lib/birthday.test.ts src/lib/money.test.ts src/lib/services.test.ts src/lib/salon-access.test.ts src/lib/schedule.test.ts src/lib/pricing.test.ts src/lib/access.test.ts src/lib/ics.test.ts src/lib/commission.test.ts"
+    "test": "node --experimental-strip-types --test src/lib/birthday.test.ts src/lib/money.test.ts src/lib/services.test.ts src/lib/salon-access.test.ts src/lib/schedule.test.ts src/lib/pricing.test.ts src/lib/access.test.ts src/lib/ics.test.ts src/lib/commission.test.ts src/lib/payment-share.test.ts"
   },
   "dependencies": {
     "@base-ui/react": "^1.9.0",

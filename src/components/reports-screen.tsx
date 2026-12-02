@@ -196,7 +196,7 @@ export function ReportsScreen() {
                 </div>
                 <div className="text-right">
                   <p className="font-display text-2xl">{formatRM(payment.totalCents)}</p>
-                  {payment.status === "paid" ? (
+                  {admin && payment.status === "paid" ? (
                     <button type="button" className="text-sm text-destructive" onClick={() => setVoiding(payment)}>
                       撤销
                     </button>

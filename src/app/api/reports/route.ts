@@ -16,6 +16,7 @@ export const GET = route(async (request, viewer) => {
   const requested = params.get("technician");
   const technician = requested ? cleanId(requested) : null;
   if (requested && !technician) return json({ error: "找不到这位美甲师" }, 400);
+  if (!isAdmin(viewer.role) && !viewer.technicianId) return json({ error: "这个账号没有对应的美甲师" }, 403);
   const scoped = isAdmin(viewer.role) ? technician : viewer.technicianId;
   const report = await buildReport(viewer.stage, from, to, scoped, await listCommissionTiers(viewer.stage));
   if (params.get("format") === "csv") {

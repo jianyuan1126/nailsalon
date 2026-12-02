@@ -1,3 +1,4 @@
+import { isAdmin } from "@/lib/access";
 import { listAppointments } from "@/lib/bookings";
 import { deleteCustomer, getCustomer, listCustomerPayments, updateCustomer } from "@/lib/data";
 import { isResponse, json, readJson, routeWithId } from "@/lib/guard";
@@ -8,7 +9,7 @@ export const GET = routeWithId(async (_request, viewer, id) => {
   const customer = await getCustomer(viewer.stage, id);
   if (!customer) return json({ error: "找不到这位顾客" }, 404);
   const [payments, appointments, photos] = await Promise.all([
-    listCustomerPayments(viewer.stage, id),
+    listCustomerPayments(viewer.stage, id, isAdmin(viewer.role) ? null : viewer.technicianId ?? ""),
     listAppointments(viewer.stage, { start: null, end: null, customerId: id }),
     listPhotos(viewer.stage, id),
   ]);

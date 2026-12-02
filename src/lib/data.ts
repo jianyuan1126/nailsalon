@@ -1,4 +1,5 @@
 import { writeAudit } from "@/lib/audit";
+import { clipPayment } from "@/lib/payment-share";
 import { serviceById } from "@/lib/catalog";
 import { sql, withTransaction, type Query } from "@/lib/db";
 import { resolveCharge } from "@/lib/pricing";
@@ -203,10 +204,17 @@ export async function listPayments(
      order by p.paid_at desc, i.position asc`,
     [stage, range.start, range.end, range.technicianId, limit],
   );
-  return groupPayments(rows);
+  return groupPayments(rows).flatMap((payment) => {
+    const share = clipPayment(payment, range.technicianId);
+    return share ? [share] : [];
+  });
 }
 
-export async function listCustomerPayments(stage: Stage, customerId: string): Promise<Payment[]> {
+export async function listCustomerPayments(
+  stage: Stage,
+  customerId: string,
+  technicianId: string | null,
+): Promise<Payment[]> {
   const rows = await sql(
     `${paymentSelect}
      where p.stage = $1 and p.customer_id = $2
@@ -214,18 +222,48 @@ export async function listCustomerPayments(stage: Stage, customerId: string): Pr
      limit 80`,
     [stage, customerId],
   );
-  return groupPayments(rows);
+  return groupPayments(rows).flatMap((payment) => {
+    const share = clipPayment(payment, technicianId);
+    return share ? [share] : [];
+  });
 }
 
-export async function totals(stage: Stage, start: string, end: string): Promise<{ cash: number; tng: number; count: number }> {
+export async function totals(
+  stage: Stage,
+  start: string,
+  end: string,
+  technicianId: string | null,
+): Promise<{ cash: number; tng: number; count: number }> {
   const rows = await sql(
     `select
-       coalesce(sum(case when method = 'cash' then total_cents else 0 end), 0)::int as cash,
-       coalesce(sum(case when method = 'tng' then total_cents else 0 end), 0)::int as tng,
-       count(*)::int as count
-     from payments
-     where stage = $1 and status = 'paid' and paid_at >= $2 and paid_at < $3`,
-    [stage, start, end],
+       coalesce(sum(case when method = 'cash' then amount else 0 end), 0)::int as cash,
+       coalesce(sum(case when method = 'tng' then amount else 0 end), 0)::int as tng,
+       count(distinct id)::int as count
+     from (
+       select p.id, p.method, p.total_cents as amount
+       from payments p
+       where $4::text is null
+         and p.stage = $1 and p.status = 'paid' and p.paid_at >= $2 and p.paid_at < $3
+       union all
+       select p.id, p.method, sum(i.amount_cents)::int as amount
+       from payment_items i
+       join payments p on p.id = i.payment_id
+       where $4::text is not null
+         and p.stage = $1 and p.status = 'paid' and i.technician_id = $4
+         and p.paid_at >= $2 and p.paid_at < $3
+       group by p.id, p.method
+       union all
+       select p.id, p.method, p.total_cents as amount
+       from payments p
+       where $4::text is not null
+         and p.stage = $1 and p.status = 'paid' and p.technician_id = $4
+         and p.paid_at >= $2 and p.paid_at < $3
+         and not exists (
+           select 1 from payment_items i
+           where i.payment_id = p.id and i.technician_id is not null
+         )
+     ) shares`,
+    [stage, start, end, technicianId],
   );
   return {
     cash: asInt(rows[0]?.cash),

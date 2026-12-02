@@ -10,6 +10,7 @@ import { EmptyState, ErrorBlock, LoadingBlock, Panel } from "@/components/widget
 
 type Dashboard = {
   today: string;
+  ownSales: boolean;
   appointments: Appointment[];
   upcoming: Appointment[];
   birthdays: BirthdayNotice[];
@@ -38,14 +39,14 @@ export function DashboardScreen() {
       </header>
 
       <section className="rounded-[1.75rem] bg-primary px-5 py-5 text-primary-foreground shadow-[0_18px_40px_rgba(183,110,121,0.28)]">
-        <p className="text-sm text-primary-foreground/80">今天收了</p>
+        <p className="text-sm text-primary-foreground/80">{data.ownSales ? "你今天收了" : "今天收了"}</p>
         <p className="mt-2 font-display text-5xl leading-none tracking-tight">{formatRM(todayTotal)}</p>
         <div className="mt-4 flex flex-wrap gap-x-4 gap-y-1 text-sm">
           <span>现金 {formatRM(data.todayTotals.cash)}</span>
           <span>TnG {formatRM(data.todayTotals.tng)}</span>
           <span>{data.todayTotals.count} 笔</span>
         </div>
-        <p className="mt-3 text-sm text-primary-foreground/80">本月已收 {formatRM(monthTotal)}</p>
+        <p className="mt-3 text-sm text-primary-foreground/80">{data.ownSales ? "你本月已收" : "本月已收"} {formatRM(monthTotal)}</p>
       </section>
 
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
@@ -137,7 +138,7 @@ export function DashboardScreen() {
 
       <section className="grid gap-3">
         <div className="flex items-center justify-between">
-          <h2 className="font-heading text-2xl">最近收款</h2>
+          <h2 className="font-heading text-2xl">{data.ownSales ? "你的收款" : "最近收款"}</h2>
           <Link href="/reports" className="text-sm text-muted-foreground">
             报表
           </Link>
@@ -150,7 +151,7 @@ export function DashboardScreen() {
               <div>
                 <p className="font-medium">{payment.customerName}</p>
                 <p className="text-sm text-muted-foreground">
-                  {formatStamp(payment.paidAt)} · {payment.technicianName} · {payment.method === "cash" ? "现金" : "TnG"}
+                  {formatStamp(payment.paidAt)} · {payment.items.length > 0 ? payment.items.map((item) => item.technicianName ? `${item.label} ${item.technicianName}` : item.label).join("、") : payment.technicianName} · {payment.method === "cash" ? "现金" : "TnG"}
                 </p>
               </div>
               <span className="font-display text-xl">{formatRM(payment.totalCents)}</span>
