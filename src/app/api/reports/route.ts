@@ -1,3 +1,4 @@
+import { listCommissionTiers } from "@/lib/commission-store";
 import { isAdmin } from "@/lib/access";
 import { addDays, salonToday } from "@/lib/format";
 import { json, route } from "@/lib/guard";
@@ -16,7 +17,7 @@ export const GET = route(async (request, viewer) => {
   const technician = requested ? cleanId(requested) : null;
   if (requested && !technician) return json({ error: "找不到这位美甲师" }, 400);
   const scoped = isAdmin(viewer.role) ? technician : viewer.technicianId;
-  const report = await buildReport(viewer.stage, from, to, scoped);
+  const report = await buildReport(viewer.stage, from, to, scoped, await listCommissionTiers(viewer.stage));
   if (params.get("format") === "csv") {
     return new Response(reportCsv(report), {
       headers: {

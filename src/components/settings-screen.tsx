@@ -1,7 +1,8 @@
 "use client";
 
-import { useState } from "react";
+import { startTransition, useEffect, useState } from "react";
 import { api } from "@/lib/api-client";
+import { formatRate } from "@/lib/commission";
 import { isAdmin } from "@/lib/access";
 import { formatStamp } from "@/lib/format";
 import type { AuditEntry } from "@/lib/types";
@@ -94,6 +95,7 @@ export function SettingsScreen() {
         </BigButton>
       </form>
       <PhoneCalendar />
+      {isAdmin(data.role) ? <CommissionEditor /> : null}
       {isAdmin(data.role) ? <AuditList /> : null}
     </div>
   );
@@ -167,6 +169,131 @@ function PhoneCalendar() {
       ) : null}
       {message ? <p className="text-sm">{message}</p> : null}
       {feed.error ? <p className="text-sm text-destructive">{feed.error}</p> : null}
+    </section>
+  );
+}
+
+type TierRow = { max: string; rate: string };
+
+function CommissionEditor() {
+  const query = useQuery<{ tiers: { minCents: number; maxCents: number; rateBps: number }[] }>("/api/commission");
+  const [rows, setRows] = useState<TierRow[] | null>(null);
+  const [message, setMessage] = useState<string | null>(null);
+  const [saved, setSaved] = useState(false);
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    if (!query.data || rows) return;
+    startTransition(() => {
+      setRows(
+        query.data.tiers.map((tier) => ({
+          max: String(tier.maxCents / 100),
+          rate: formatRate(tier.rateBps).replace("%", ""),
+        })),
+      );
+    });
+  }, [query.data, rows]);
+
+  if (query.loading && !query.data) return <p className="text-sm text-muted-foreground">正在读取提成…</p>;
+  if (!rows) return null;
+
+  async function save() {
+    const tiers = rows?.flatMap((row) => {
+      const max = row.max.trim().replace(/,/g, "").replace(/^rm\s*/i, "");
+      const rate = row.rate.trim().replace(/%$/, "");
+      if (!/^\d+$/.test(max) || !/^\d+(\.\d{1,2})?$/.test(rate)) return [];
+      return [{ maxCents: Number(max) * 100, rateBps: Math.round(Number(rate) * 100) }];
+    });
+    if (!tiers || tiers.length !== rows?.length) {
+      setMessage("金额填整数，提成填 0 到 100");
+      setSaved(false);
+      return;
+    }
+    setSaving(true);
+    setMessage(null);
+    setSaved(false);
+    try {
+      await api("/api/commission", { method: "PUT", body: JSON.stringify({ tiers }) });
+      setSaved(true);
+      await query.reload();
+    } catch (err) {
+      setMessage(err instanceof Error ? err.message : "没有保存");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <section className="grid gap-3">
+      <h2 className="font-heading text-2xl">提成</h2>
+      <p className="text-sm leading-6 text-muted-foreground">
+        按美甲师这段营业额整笔计算。做到 RM6000，就整笔按 15%，不是先拿 12% 再算超出的部分。超过最后一档，仍按最后一档算。
+      </p>
+      <div className="grid gap-3">
+        {rows.map((row, index) => {
+          const floor = index === 0 ? "0" : rows[index - 1]?.max.trim();
+          const from = floor && /^\d+$/.test(floor) ? String(Number(floor) + (index === 0 ? 0 : 1)) : "";
+          return (
+            <div key={index} className="grid gap-2">
+              <div className="flex items-center justify-between">
+                <p className="text-sm text-muted-foreground">第 {index + 1} 档</p>
+                {rows.length > 1 ? (
+                  <button
+                    type="button"
+                    className="text-sm text-destructive"
+                    onClick={() => setRows((current) => current?.filter((_, itemIndex) => itemIndex !== index) ?? null)}
+                  >
+                    去掉
+                  </button>
+                ) : null}
+              </div>
+              <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_4.5rem] items-end gap-2">
+                <Field label="从 RM">
+                  <TextInput value={from} readOnly aria-label={`第${index + 1}档从`} />
+                </Field>
+                <Field label="到 RM">
+                  <TextInput
+                    inputMode="numeric"
+                    aria-label={`第${index + 1}档到`}
+                    value={row.max}
+                    onChange={(event) => {
+                      const max = event.target.value;
+                      setRows((current) => current?.map((item, itemIndex) => (itemIndex === index ? { ...item, max } : item)) ?? null);
+                    }}
+                  />
+                </Field>
+                <Field label="提成 %">
+                  <TextInput
+                    inputMode="decimal"
+                    aria-label={`第${index + 1}档提成`}
+                    value={row.rate}
+                    onChange={(event) => {
+                      const rate = event.target.value;
+                      setRows((current) => current?.map((item, itemIndex) => (itemIndex === index ? { ...item, rate } : item)) ?? null);
+                    }}
+                  />
+                </Field>
+              </div>
+            </div>
+          );
+        })}
+      </div>
+      <div className="grid gap-2 sm:flex sm:flex-wrap">
+        <BigButton
+          type="button"
+          variant="outline"
+          className="rounded-[10px]"
+          disabled={rows.length >= 8}
+          onClick={() => setRows((current) => (current ? [...current, { max: "", rate: current[current.length - 1]?.rate ?? "20" }] : current))}
+        >
+          加一档
+        </BigButton>
+        <BigButton type="button" className="rounded-[10px]" disabled={saving} onClick={() => void save()}>
+          {saving ? "正在保存…" : "保存提成"}
+        </BigButton>
+      </div>
+      {saved ? <p className="text-sm">提成已保存</p> : null}
+      {message ? <p className="text-sm text-destructive">{message}</p> : null}
     </section>
   );
 }

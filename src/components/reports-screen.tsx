@@ -4,6 +4,7 @@ import { useMemo, useState } from "react";
 import { api } from "@/lib/api-client";
 import { isAdmin } from "@/lib/access";
 import { addDays, monthStart, salonToday, weekStart } from "@/lib/format";
+import { formatRate } from "@/lib/commission";
 import { formatRM } from "@/lib/money";
 import type { Technician } from "@/lib/types";
 import { useQuery } from "@/components/gate";
@@ -19,7 +20,7 @@ type Report = {
   paymentCount: number;
   completedAppointments: number;
   cancelledAppointments: number;
-  staff: { id: string; name: string; revenueCents: number; payments: number }[];
+  staff: { id: string; name: string; revenueCents: number; payments: number; rateBps: number; commissionCents: number }[];
   services: { name: string; count: number; revenueCents: number }[];
   customers: { id: string; name: string; spentCents: number; visits: number }[];
   daily: { date: string; revenueCents: number }[];
@@ -148,10 +149,14 @@ export function ReportsScreen() {
       </section>
       <section className="grid gap-2">
         <h2 className="font-heading text-2xl">美甲师</h2>
+        <p className="text-sm text-muted-foreground">提成按这段营业额整笔对上档位，不是一档一档分开算。</p>
         {data.staff.map((row) => (
-          <div key={row.id} className="flex justify-between text-sm">
+          <div key={row.id} className="flex justify-between gap-3 text-sm">
             <span>{row.name}</span>
-            <span>{formatRM(row.revenueCents)} · {row.payments} 笔</span>
+            <span className="text-right">
+              {formatRM(row.revenueCents)} · {row.payments} 笔
+              <span className="mt-0.5 block text-muted-foreground">提成 {formatRate(row.rateBps)} · {formatRM(row.commissionCents)}</span>
+            </span>
           </div>
         ))}
       </section>

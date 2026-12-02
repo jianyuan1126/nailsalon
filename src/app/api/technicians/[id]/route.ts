@@ -1,3 +1,5 @@
+import { commissionFor } from "@/lib/commission";
+import { listCommissionTiers } from "@/lib/commission-store";
 import { isAdmin } from "@/lib/access";
 import { listAppointments } from "@/lib/bookings";
 import { sql } from "@/lib/db";
@@ -19,14 +21,16 @@ export const GET = routeWithId(async (_request, viewer, id) => {
   if (!technician) return json({ error: "找不到这位美甲师" }, 404);
   const today = salonToday();
   const month = zonedRange(monthStart(today), addDays(today, 1));
-  const [hours, leave, appointments, revenueCents, monthCents, account] = await Promise.all([
+  const [hours, leave, appointments, revenueCents, monthCents, account, tiers] = await Promise.all([
     hoursFor(sql, id),
     listLeave(viewer.stage, "2000-01-01", "2100-01-01"),
     listAppointments(viewer.stage, { start: null, end: null, technicianId: id }),
     staffRevenue(viewer.stage, id, null, null),
     staffRevenue(viewer.stage, id, month.start, month.end),
     isAdmin(viewer.role) ? staffAccount(viewer.stage, id) : Promise.resolve(null),
+    listCommissionTiers(viewer.stage),
   ]);
+  const monthCommission = commissionFor(monthCents, tiers);
   return json({
     technician,
     account,
@@ -35,6 +39,8 @@ export const GET = routeWithId(async (_request, viewer, id) => {
     appointments: appointments.slice(0, 40),
     revenueCents,
     monthCents,
+    monthRateBps: monthCommission.rateBps,
+    monthCommissionCents: monthCommission.commissionCents,
   });
 });
 

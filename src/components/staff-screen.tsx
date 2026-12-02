@@ -6,6 +6,7 @@ import { api } from "@/lib/api-client";
 import { isAdmin } from "@/lib/access";
 import { formatStamp, formatTime } from "@/lib/format";
 import { WEEKDAY_LABEL, STATUS_LABEL } from "@/lib/labels";
+import { formatRate } from "@/lib/commission";
 import { formatRM } from "@/lib/money";
 import type { Appointment, StaffHours, StaffLeave, Technician } from "@/lib/types";
 import { useQuery } from "@/components/gate";
@@ -20,6 +21,8 @@ type Detail = {
   appointments: Appointment[];
   revenueCents: number;
   monthCents: number;
+  monthRateBps: number;
+  monthCommissionCents: number;
 };
 
 export function StaffScreen({ id }: { id: string }) {
@@ -48,6 +51,9 @@ export function StaffScreen({ id }: { id: string }) {
         <Panel>
           <p className="text-sm text-muted-foreground">本月</p>
           <p className="font-display text-3xl">{formatRM(detail.data.monthCents)}</p>
+          <p className="mt-1 text-sm text-muted-foreground">
+            提成 {formatRate(detail.data.monthRateBps)} · {formatRM(detail.data.monthCommissionCents)}
+          </p>
         </Panel>
         <Panel>
           <p className="text-sm text-muted-foreground">累计</p>

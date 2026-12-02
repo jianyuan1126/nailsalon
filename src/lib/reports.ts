@@ -1,3 +1,4 @@
+import { commissionFor, type CommissionTier } from "@/lib/commission";
 import { sql } from "@/lib/db";
 import { zonedDate } from "@/lib/format";
 import type { PayMethod, Stage } from "@/lib/types";
@@ -21,7 +22,7 @@ export type Report = {
   paymentCount: number;
   completedAppointments: number;
   cancelledAppointments: number;
-  staff: { id: string; name: string; revenueCents: number; payments: number }[];
+  staff: { id: string; name: string; revenueCents: number; payments: number; rateBps: number; commissionCents: number }[];
   services: { name: string; count: number; revenueCents: number }[];
   customers: { id: string; name: string; spentCents: number; visits: number }[];
   daily: { date: string; revenueCents: number }[];
@@ -42,6 +43,7 @@ export async function buildReport(
   from: string,
   to: string,
   technicianId: string | null,
+  tiers: CommissionTier[],
 ): Promise<Report> {
   const start = new Date(`${from}T00:00:00+08:00`).toISOString();
   const end = new Date(`${to}T00:00:00+08:00`).toISOString();
@@ -159,12 +161,18 @@ export async function buildReport(
     paymentCount: payments.length,
     completedAppointments: countOf("completed"),
     cancelledAppointments: countOf("cancelled"),
-    staff: staff.map((row) => ({
-      id: String(row.id),
-      name: String(row.name),
-      revenueCents: asInt(row.revenue),
-      payments: asInt(row.payments),
-    })),
+    staff: staff.map((row) => {
+      const revenueCents = asInt(row.revenue);
+      const commission = commissionFor(revenueCents, tiers);
+      return {
+        id: String(row.id),
+        name: String(row.name),
+        revenueCents,
+        payments: asInt(row.payments),
+        rateBps: commission.rateBps,
+        commissionCents: commission.commissionCents,
+      };
+    }),
     services: services.map((row) => ({
       name: String(row.name),
       count: asInt(row.count),
@@ -200,8 +208,14 @@ export function reportCsv(report: Report): string {
     ["已完成预约", report.completedAppointments],
     ["已取消预约", report.cancelledAppointments],
     [],
-    ["美甲师", "营业额", "笔数"],
-    ...report.staff.map((row) => [row.name, (row.revenueCents / 100).toFixed(2), row.payments]),
+    ["美甲师", "营业额", "笔数", "提成比例", "提成"],
+    ...report.staff.map((row) => [
+      row.name,
+      (row.revenueCents / 100).toFixed(2),
+      row.payments,
+      (row.rateBps / 100).toFixed(2),
+      (row.commissionCents / 100).toFixed(2),
+    ]),
     [],
     ["项目", "次数", "金额"],
     ...report.services.map((row) => [row.name, row.count, (row.revenueCents / 100).toFixed(2)]),
