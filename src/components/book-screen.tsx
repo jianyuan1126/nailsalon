@@ -2,12 +2,12 @@
 
 import { useMemo, useState } from "react";
 import { addDays, monthStart, salonToday, weekStart, zonedClock, zonedDate } from "@/lib/format";
-import type { Appointment, CatalogService, StaffLeave, Technician } from "@/lib/types";
-import { LABEL_COLORS } from "@/lib/label-colors";
+import type { Appointment, BookmarkMark, CatalogService, StaffLeave, Technician } from "@/lib/types";
+import { BOOKMARK_COLORS, LABEL_COLORS } from "@/lib/label-colors";
 import { isAdmin } from "@/lib/access";
 import { api } from "@/lib/api-client";
 import { BookingDialog } from "@/components/booking-dialog";
-import { LeaveDialog } from "@/components/leave-dialog";
+import { BookmarkDialog } from "@/components/bookmark-dialog";
 import { useQuery } from "@/components/gate";
 import { BigButton, ErrorBlock, LoadingBlock, PageHeading } from "@/components/widgets";
 import { Button } from "@/components/ui/button";
@@ -22,7 +22,7 @@ export function BookScreen() {
   const [technicianId, setTechnicianId] = useState("");
   const [open, setOpen] = useState(false);
   const [dayOpen, setDayOpen] = useState(false);
-  const [leaveOpen, setLeaveOpen] = useState(false);
+  const [bookmarkOpen, setBookmarkOpen] = useState(false);
   const [editing, setEditing] = useState<Appointment | null>(null);
   const [slot, setSlot] = useState<{ date: string; start: string; technicianId: string } | null>(null);
   const session = useQuery<{ role: string }>("/api/session");
@@ -32,7 +32,7 @@ export function BookScreen() {
     return { from: start, to: addDays(start, 42) };
   }, [date]);
 
-  const book = useQuery<{ appointments: Appointment[]; leave: StaffLeave[] }>(
+  const book = useQuery<{ appointments: Appointment[]; leave: StaffLeave[]; marks: BookmarkMark[] }>(
     `/api/appointments?from=${range.from}&to=${range.to}`,
   );
   const techs = useQuery<{ technicians: Technician[] }>("/api/technicians");
@@ -62,14 +62,23 @@ export function BookScreen() {
     .slice()
     .sort((a, b) => a.startsAt.localeCompare(b.startsAt));
   const leave = book.data.leave.filter((row) => technicianId === "" || row.technicianId === technicianId);
+  const marks = (book.data.marks ?? []).filter(
+    (row) => technicianId === "" || row.technicianId === null || row.technicianId === technicianId,
+  );
   const staffId = technicianId || technicians[0]?.id || "";
   const picked = appointments.filter(
     (appointment) => zonedDate(appointment.startsAt) === pickedDay && appointment.status !== "cancelled",
   );
   const dayLeave = leave.filter((row) => row.startsOn <= pickedDay && row.endsOn >= pickedDay);
+  const dayMarks = marks.filter((row) => row.startsOn <= pickedDay && row.endsOn >= pickedDay);
 
   async function cancelLeave(id: string) {
     await api(`/api/leave/${id}`, { method: "DELETE" });
+    void book.reload();
+  }
+
+  async function cancelMark(id: string) {
+    await api(`/api/bookmark-marks/${id}`, { method: "DELETE" });
     void book.reload();
   }
 
@@ -91,11 +100,9 @@ export function BookScreen() {
         title="预约"
         action={
           <div className="flex gap-2">
-            {admin ? (
-              <Button variant="outline" className="h-12 rounded-[10px] px-4" onClick={() => setLeaveOpen(true)}>
-                记休假
-              </Button>
-            ) : null}
+            <Button variant="outline" className="h-12 rounded-[10px] px-4" onClick={() => setBookmarkOpen(true)}>
+              书签
+            </Button>
             <BigButton className="rounded-[10px]" onClick={() => bookAt(date.startsWith(monthKey(date)) ? date : monthStart(date))}>
               新预约
             </BigButton>
@@ -140,6 +147,7 @@ export function BookScreen() {
         pickedDay={pickedDay}
         appointments={appointments}
         leave={leave}
+        marks={marks}
         names={names}
         onSelect={(day) => {
           setPickedDay(day);
@@ -153,9 +161,25 @@ export function BookScreen() {
               {Number(pickedDay.slice(5, 7))}月{Number(pickedDay.slice(8))}日
               {pickedDay === today ? " · 今天" : ""}
             </DialogTitle>
-            <DialogDescription>这一天的休假和预约。点一条可以修改。</DialogDescription>
+            <DialogDescription>这一天的书签、休假和预约。点一条预约可以修改。</DialogDescription>
           </DialogHeader>
           <div className="grid gap-2">
+            {dayMarks.map((row) => (
+              <div
+                key={row.id}
+                className="flex items-center justify-between gap-3 rounded-[10px] px-3 py-2 text-sm text-white"
+                style={{ backgroundColor: BOOKMARK_COLORS[row.color] }}
+              >
+                <span className="min-w-0 truncate">
+                  {row.name}
+                  {row.technicianId ? ` · ${names.get(row.technicianId) ?? ""}` : ""}
+                  {row.startsOn === row.endsOn ? "" : ` · ${row.startsOn} 至 ${row.endsOn}`}
+                </span>
+                <button type="button" className="shrink-0 underline" onClick={() => void cancelMark(row.id)}>
+                  取消
+                </button>
+              </div>
+            ))}
             {dayLeave.map((row) => (
               <div key={row.id} className="flex items-center justify-between gap-3 rounded-[10px] bg-secondary px-3 py-2 text-sm">
                 <span>
@@ -207,12 +231,13 @@ export function BookScreen() {
         appointment={editing}
         onSaved={() => void book.reload()}
       />
-      <LeaveDialog
-        open={leaveOpen}
-        onOpenChange={setLeaveOpen}
+      <BookmarkDialog
+        open={bookmarkOpen}
+        onOpenChange={setBookmarkOpen}
         technicians={techs.data.technicians}
         day={pickedDay}
         onSaved={() => void book.reload()}
+        onChanged={() => void book.reload()}
       />
     </div>
   );
@@ -224,6 +249,7 @@ function MonthGrid({
   pickedDay,
   appointments,
   leave,
+  marks,
   names,
   onSelect,
 }: {
@@ -232,6 +258,7 @@ function MonthGrid({
   pickedDay: string;
   appointments: Appointment[];
   leave: StaffLeave[];
+  marks: BookmarkMark[];
   names: Map<string, string>;
   onSelect: (date: string) => void;
 }) {
@@ -250,19 +277,29 @@ function MonthGrid({
           (appointment) => zonedDate(appointment.startsAt) === day && appointment.status !== "cancelled",
         );
         const off = leave.filter((row) => row.startsOn <= day && row.endsOn >= day);
+        const pinned = marks.filter((row) => row.startsOn <= day && row.endsOn >= day);
         const inMonth = day.startsWith(month);
         return (
           <button
             key={day}
             type="button"
             onClick={() => onSelect(day)}
-            aria-label={`${Number(day.slice(5, 7))}月${Number(day.slice(8))}日，${rows.length}场预约，${off.length}人休假`}
+            aria-label={`${Number(day.slice(5, 7))}月${Number(day.slice(8))}日，${pinned.length}个书签，${rows.length}场预约，${off.length}人休假`}
             className={`flex min-h-28 min-w-0 flex-col overflow-hidden rounded-md px-0.5 py-0.5 text-left ${
               inMonth ? "bg-card" : "bg-muted/40 text-muted-foreground"
             } ${day === pickedDay ? "ring-2 ring-primary" : day === today ? "ring-1 ring-primary" : ""}`}
           >
             <span className="px-0.5 text-xs leading-4">{Number(day.slice(8))}</span>
             <span className="mt-0.5 grid min-w-0 gap-0.5">
+              {pinned.map((row) => (
+                <span
+                  key={row.id}
+                  className="block overflow-hidden whitespace-nowrap rounded-[3px] px-0.5 text-[10px] leading-4 text-white"
+                  style={{ backgroundColor: BOOKMARK_COLORS[row.color] }}
+                >
+                  {row.name}
+                </span>
+              ))}
               {off.map((row) => (
                 <span key={row.id} className="block overflow-hidden whitespace-nowrap rounded-[3px] bg-[#6f625b] px-0.5 text-[10px] leading-4 text-white">
                   休假 {names.get(row.technicianId) ?? ""}

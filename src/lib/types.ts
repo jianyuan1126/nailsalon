@@ -1,4 +1,4 @@
-import type { LabelColor } from "@/lib/label-colors";
+import type { BookmarkColor, LabelColor } from "@/lib/label-colors";
 
 export type Stage = "production" | "preview";
 
@@ -28,6 +28,16 @@ export type StaffLeave = {
   startsOn: string;
   endsOn: string;
   note: string;
+};
+
+export type BookmarkMark = {
+  id: string;
+  bookmarkId: string;
+  name: string;
+  color: BookmarkColor;
+  technicianId: string | null;
+  startsOn: string;
+  endsOn: string;
 };
 
 export type Customer = {

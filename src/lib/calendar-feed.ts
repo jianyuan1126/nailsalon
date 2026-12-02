@@ -1,3 +1,4 @@
+import { listMarks } from "@/lib/bookmarks";
 import { listAppointments } from "@/lib/bookings";
 import { sql } from "@/lib/db";
 import { addDays, salonToday, zonedRange } from "@/lib/format";
@@ -50,9 +51,10 @@ export async function renderFeed(owner: FeedOwner): Promise<string> {
   const from = addDays(today, -14);
   const to = addDays(today, 120);
   const range = zonedRange(from, to);
-  const [appointments, leave, technicians] = await Promise.all([
+  const [appointments, leave, marks, technicians] = await Promise.all([
     listAppointments(owner.stage, { start: range.start, end: range.end }),
     listLeave(owner.stage, from, to),
+    listMarks(owner.stage, from, to),
     listTechnicians(owner.stage),
   ]);
   const names = new Map(technicians.map((person) => [person.id, person.name]));
@@ -76,6 +78,18 @@ export async function renderFeed(owner: FeedOwner): Promise<string> {
       uid: `leave-${row.id}@kitro`,
       summary: `${names.get(row.technicianId) ?? "美甲师"} 休假`,
       description: row.note,
+      start: row.startsOn,
+      end: addDays(row.endsOn, 1),
+      allDay: true,
+      alarmMinutes: owner.remindMinutes,
+    });
+  }
+  for (const row of marks) {
+    const who = row.technicianId ? names.get(row.technicianId) : "";
+    events.push({
+      uid: `mark-${row.id}@kitro`,
+      summary: who ? `${row.name} · ${who}` : row.name,
+      description: row.name,
       start: row.startsOn,
       end: addDays(row.endsOn, 1),
       allDay: true,

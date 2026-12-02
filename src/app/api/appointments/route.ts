@@ -1,3 +1,4 @@
+import { listMarks } from "@/lib/bookmarks";
 import { insertAppointment, listAppointments } from "@/lib/bookings";
 import { isAdmin } from "@/lib/access";
 import { addDays, salonToday, zonedRange } from "@/lib/format";
@@ -31,11 +32,13 @@ export const GET = route(async (request, viewer) => {
   }
   const customer = customerId ? cleanId(customerId) : null;
   if (customerId && !customer) return json({ error: "找不到这位顾客" }, 400);
-  const [appointments, leave] = await Promise.all([
+  const ranged = isDate(from) && isDate(to);
+  const [appointments, leave, marks] = await Promise.all([
     listAppointments(viewer.stage, { start, end, customerId: customer, openOnly: open }),
-    isDate(from) && isDate(to) ? listLeave(viewer.stage, from, to) : Promise.resolve([]),
+    ranged ? listLeave(viewer.stage, from, to) : Promise.resolve([]),
+    ranged ? listMarks(viewer.stage, from, to) : Promise.resolve([]),
   ]);
-  return json({ appointments, leave });
+  return json({ appointments, leave, marks });
 });
 
 export const POST = route(async (request, viewer) => {
