@@ -1,5 +1,6 @@
 {
   "framework": "nextjs",
+  "regions": ["sin1"],
   "buildCommand": "next build && node scripts/migrate.mjs",
   "crons": [{ "path": "/api/cron/birthdays", "schedule": "0 0 * * *" }]
 }

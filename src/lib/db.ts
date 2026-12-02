@@ -78,6 +78,7 @@ function getPool(): pg.Pool {
 }
 
 async function ensurePostgres(): Promise<void> {
+  if (process.env.VERCEL) return;
   ready ??= migratePostgres().catch((error: unknown) => {
     ready = undefined;
     throw error;
