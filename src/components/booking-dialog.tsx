@@ -14,6 +14,7 @@ import { BigButton, controlClass, Field, TextInput } from "@/components/widgets"
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Textarea } from "@/components/ui/textarea";
+import { Calendar, Clock } from "lucide-react";
 
 type Session = { role: string };
 
@@ -107,11 +108,12 @@ function BookingForm({
   const minutes = appointmentMinutes(chosen.map((service) => service.durationMinutes));
   const startMinutes = clockMinutes(start);
   const endLabel = startMinutes == null ? "" : minutesToClock(startMinutes + minutes);
-  const total = chosen.reduce((sum, service) => {
-    if (service.manualPrice) return sum + (parseRinggit(prices[service.id] ?? "") ?? 0);
-    if (admin && prices[service.id]) return sum + (parseRinggit(prices[service.id]) ?? service.priceCents ?? 0);
-    return sum + (service.priceCents ?? 0);
-  }, 0);
+  function amountFor(service: CatalogService): number {
+    if (service.manualPrice) return parseRinggit(prices[service.id] ?? "") ?? 0;
+    if (admin && prices[service.id]) return parseRinggit(prices[service.id]) ?? service.priceCents ?? 0;
+    return service.priceCents ?? 0;
+  }
+  const total = chosen.reduce((sum, service) => sum + amountFor(service), 0);
 
   function toggle(id: string) {
     setPicked((current) => (current.includes(id) ? current.filter((item) => item !== id) : [...current, id]));
@@ -164,11 +166,11 @@ function BookingForm({
       }}
     >
       {appointment ? null : (
-        <div className="flex gap-2">
-          <Button type="button" variant={walkIn ? "outline" : "default"} className="rounded-[10px]" onClick={() => setWalkIn(false)}>
+        <div className="grid grid-cols-2 gap-2">
+          <Button type="button" variant={walkIn ? "outline" : "default"} className="w-full rounded-[10px]" onClick={() => setWalkIn(false)}>
             老顾客
           </Button>
-          <Button type="button" variant={walkIn ? "default" : "outline"} className="rounded-[10px]" onClick={() => setWalkIn(true)}>
+          <Button type="button" variant={walkIn ? "default" : "outline"} className="w-full rounded-[10px]" onClick={() => setWalkIn(true)}>
             Walk In
           </Button>
         </div>
@@ -210,29 +212,29 @@ function BookingForm({
         </Field>
       )}
       <Field label="美甲师">
-        <div className="flex flex-wrap gap-2">
+        <div className="grid grid-cols-2 gap-2">
           {active.map((person) => (
-            <Button key={person.id} type="button" variant={person.id === technicianId ? "default" : "outline"} className="rounded-[10px]" onClick={() => setTechnicianId(person.id)}>
+            <Button key={person.id} type="button" variant={person.id === technicianId ? "default" : "outline"} className="w-full rounded-[10px]" onClick={() => setTechnicianId(person.id)}>
               {person.name}
             </Button>
           ))}
         </div>
       </Field>
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+      <div className="grid grid-cols-2 gap-2">
         <Field label="日期" htmlFor="book-date">
-          <TextInput id="book-date" type="date" value={date} onChange={(event) => setDate(event.target.value)} required className="min-w-0" />
+          <PickerField id="book-date" type="date" value={date} display={showDate(date)} onChange={setDate} />
         </Field>
         <Field label="开始" htmlFor="book-start">
-          <TextInput id="book-start" type="time" value={start} onChange={(event) => setStart(event.target.value)} required className="min-w-0" />
+          <PickerField id="book-start" type="time" value={start} display={showTime(start)} onChange={setStart} />
         </Field>
       </div>
       <div className="grid gap-2">
         {groups.map((group) => (
           <div key={group.name}>
             <p className="mb-1 text-xs text-muted-foreground">{group.name}</p>
-            <div className="flex flex-wrap gap-2">
+            <div className="grid grid-cols-2 gap-2">
               {group.services.map((service) => (
-                <Button key={service.id} type="button" variant={picked.includes(service.id) ? "default" : "outline"} className="h-auto min-h-9 max-w-full rounded-[10px] px-3 whitespace-normal" onClick={() => toggle(service.id)}>
+                <Button key={service.id} type="button" variant={picked.includes(service.id) ? "default" : "outline"} className="h-auto min-h-10 w-full rounded-[10px] px-2 py-2 text-center text-sm leading-snug whitespace-normal" onClick={() => toggle(service.id)}>
                   {service.name}
                   {service.priceCents != null ? ` ${formatRM(service.priceCents)}` : ""}
                 </Button>
@@ -259,13 +261,31 @@ function BookingForm({
             ))}
         </div>
       ) : null}
-      <p className="text-sm text-muted-foreground">
-        {chosen.length > 0 ? `大约 ${minutes} 分钟，到 ${endLabel}，${formatRM(total)}` : "先选项目"}
-      </p>
+      <div className="rounded-[10px] border border-input bg-secondary/70 px-3 py-3">
+        {chosen.length === 0 ? (
+          <p className="text-sm text-muted-foreground">先选项目，这里会列出明细和 Total。</p>
+        ) : (
+          <div className="grid gap-1.5">
+            {chosen.map((service) => (
+              <div key={service.id} className="flex items-baseline justify-between gap-3 text-sm">
+                <span className="min-w-0">{service.name}</span>
+                <span className="shrink-0 tabular-nums">{formatRM(amountFor(service))}</span>
+              </div>
+            ))}
+            <p className="mt-1 border-t border-foreground/10 pt-2 text-sm text-muted-foreground">
+              大约 {minutes} 分钟{endLabel ? `，到 ${endLabel}` : ""}
+            </p>
+            <div className="flex items-baseline justify-between">
+              <span className="font-medium">Total</span>
+              <span className="font-display text-lg tabular-nums">{formatRM(total)}</span>
+            </div>
+          </div>
+        )}
+      </div>
       <Field label="状态">
-        <div className="flex flex-wrap gap-2">
+        <div className="grid grid-cols-2 gap-2">
           {(appointment ? (Object.keys(STATUS_LABEL) as AppointmentStatus[]) : (["pending", "confirmed"] as AppointmentStatus[])).map((item) => (
-            <Button key={item} type="button" variant={status === item ? "default" : "outline"} className="rounded-[10px]" onClick={() => setStatus(item)}>
+            <Button key={item} type="button" variant={status === item ? "default" : "outline"} className="w-full rounded-[10px]" onClick={() => setStatus(item)}>
               {STATUS_LABEL[item]}
             </Button>
           ))}
@@ -292,4 +312,45 @@ function BookingForm({
 
 export function appointmentWhen(appointment: Appointment): string {
   return `${formatTime(appointment.startsAt)}–${formatTime(appointment.endsAt)}`;
+}
+
+function showDate(value: string): string {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
+  if (!match) return "选择日期";
+  return `${match[1]}/${match[2]}/${match[3]}`;
+}
+
+function showTime(value: string): string {
+  return /^\d{2}:\d{2}$/.test(value) ? value : "选择时间";
+}
+
+function PickerField({
+  id,
+  type,
+  value,
+  display,
+  onChange,
+}: {
+  id: string;
+  type: "date" | "time";
+  value: string;
+  display: string;
+  onChange: (value: string) => void;
+}) {
+  return (
+    <div className="relative h-12 min-w-0 overflow-hidden rounded-[10px] border border-input bg-card focus-within:border-ring focus-within:ring-3 focus-within:ring-ring/40">
+      <span className="pointer-events-none flex h-full items-center justify-between gap-2 px-3.5 text-base">
+        <span className="truncate">{display}</span>
+        {type === "date" ? <Calendar className="size-4 shrink-0 text-muted-foreground" /> : <Clock className="size-4 shrink-0 text-muted-foreground" />}
+      </span>
+      <input
+        id={id}
+        type={type}
+        value={value}
+        required
+        onChange={(event) => onChange(event.target.value)}
+        className="absolute inset-0 z-10 h-full w-full cursor-pointer opacity-0"
+      />
+    </div>
+  );
 }
