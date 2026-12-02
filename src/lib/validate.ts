@@ -110,7 +110,7 @@ export function cleanSlot(
   return { startsAt, endsAt };
 }
 
-export type ItemInput = { serviceId: string; amountCents?: number };
+export type ItemInput = { serviceId: string; amountCents?: number; technicianId?: string };
 
 export function cleanAmount(value: unknown): number | undefined | null {
   if (value == null || value === "") return undefined;
@@ -127,7 +127,14 @@ export function cleanItems(value: unknown): ItemInput[] | null {
     if (!serviceId) return null;
     const amount = cleanAmount((raw as { amountCents?: unknown }).amountCents);
     if (amount === null) return null;
-    items.push(amount == null ? { serviceId } : { serviceId, amountCents: amount });
+    const rawTechnician = (raw as { technicianId?: unknown }).technicianId;
+    const technicianId = rawTechnician == null || rawTechnician === "" ? undefined : cleanId(rawTechnician);
+    if (rawTechnician != null && rawTechnician !== "" && !technicianId) return null;
+    items.push({
+      serviceId,
+      ...(amount == null ? {} : { amountCents: amount }),
+      ...(technicianId ? { technicianId } : {}),
+    });
   }
   return items;
 }

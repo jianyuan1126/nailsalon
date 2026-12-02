@@ -151,9 +151,15 @@ function groupPayments(rows: Record<string, unknown>[]): Payment[] {
         label: String(row.label),
         amountCents: asInt(row.amount_cents),
         kind: String(row.kind ?? "service"),
+        technicianId: row.item_technician_id == null ? null : String(row.item_technician_id),
+        technicianName: String(row.item_technician_name ?? ""),
       };
       payment.items.push(item);
     }
+  }
+  for (const payment of payments) {
+    const names = [...new Set(payment.items.map((item) => item.technicianName).filter(Boolean))];
+    if (names.length > 0) payment.technicianName = names.join("、");
   }
   return payments;
 }
@@ -162,11 +168,13 @@ const paymentSelect = `
   select p.id, p.customer_id, p.technician_id, p.appointment_id, p.method, p.status,
          p.subtotal_cents, p.charges_cents, p.total_cents, p.paid_at,
          c.name as customer_name, t.name as technician_name,
-         i.id as item_id, i.service_key, i.label, i.amount_cents, i.kind, i.position
+         i.id as item_id, i.service_key, i.label, i.amount_cents, i.kind, i.position,
+         i.technician_id as item_technician_id, it.name as item_technician_name
   from payments p
   join customers c on c.id = p.customer_id and c.stage = p.stage
   join technicians t on t.id = p.technician_id and t.stage = p.stage
   left join payment_items i on i.payment_id = p.id
+  left join technicians it on it.id = i.technician_id
 `;
 
 export async function listPayments(
@@ -181,7 +189,14 @@ export async function listPayments(
        where stage = $1
          and ($2::timestamptz is null or paid_at >= $2)
          and ($3::timestamptz is null or paid_at < $3)
-         and ($4::text is null or technician_id = $4)
+         and (
+           $4::text is null
+           or technician_id = $4
+           or exists (
+             select 1 from payment_items item
+             where item.payment_id = payments.id and item.technician_id = $4
+           )
+         )
        order by paid_at desc
        limit $5
      )
@@ -227,6 +242,7 @@ export async function insertPayment(
     technicianId: string;
     appointmentId: string | null;
     method: PayMethod;
+    paidAt: string;
     items: ItemInput[];
     allowOverride: boolean;
   },
@@ -238,10 +254,11 @@ export async function insertPayment(
     );
     if (customers.length === 0) return { error: "找不到这位顾客" };
     const technicians = await query<{ id: string; name: string }>(
-      `select id, name from technicians where id = $1 and stage = $2`,
-      [input.technicianId, stage],
+      `select id, name from technicians where stage = $1`,
+      [stage],
     );
-    if (technicians.length === 0) return { error: "找不到这位美甲师" };
+    const technicianName = new Map(technicians.map((person) => [String(person.id), String(person.name)]));
+    if (!technicianName.has(input.technicianId)) return { error: "找不到这位美甲师" };
     let snapshots: { serviceId: string | null; priceCents: number | null }[] = [];
     if (input.appointmentId) {
       const appointments = await query<{ id: string; status: string; customer_id: string }>(
@@ -261,7 +278,15 @@ export async function insertPayment(
       }));
     }
     const paymentId = crypto.randomUUID();
-    const saved: { key: string; label: string; amount: number; kind: string; duration: number; position: number }[] = [];
+    const saved: {
+      key: string;
+      label: string;
+      amount: number;
+      kind: string;
+      duration: number;
+      position: number;
+      technicianId: string;
+    }[] = [];
     let subtotal = 0;
     let charges = 0;
     for (const [position, item] of input.items.entries()) {
@@ -276,6 +301,8 @@ export async function insertPayment(
         snapshotCents: snapshot?.priceCents,
       });
       if ("error" in priced) return priced;
+      const technicianId = item.technicianId || input.technicianId;
+      if (!technicianName.has(technicianId)) return { error: "找不到这位美甲师" };
       const kind = service.manualPrice ? "charge" : "service";
       if (kind === "charge") charges += priced.cents;
       else subtotal += priced.cents;
@@ -286,6 +313,7 @@ export async function insertPayment(
         kind,
         duration: service.durationMinutes,
         position,
+        technicianId,
       });
       if (service.priceCents != null && priced.cents !== service.priceCents && !snapshot) {
         await writeAudit(query, {
@@ -299,18 +327,18 @@ export async function insertPayment(
       }
     }
     const total = subtotal + charges;
-    const inserted = await query<{ paid_at: Date | string }>(
+    await query(
       `insert into payments (
-         id, stage, customer_id, technician_id, appointment_id, method, total_cents, subtotal_cents, charges_cents, status
-       ) values ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'paid')
-       returning paid_at`,
-      [paymentId, stage, input.customerId, input.technicianId, input.appointmentId, input.method, total, subtotal, charges],
+         id, stage, customer_id, technician_id, appointment_id, method, total_cents, subtotal_cents, charges_cents, status, paid_at
+       ) values ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'paid', $10)`,
+      [paymentId, stage, input.customerId, input.technicianId, input.appointmentId, input.method, total, subtotal, charges, input.paidAt],
     );
     for (const line of saved) {
       await query(
-        `insert into payment_items (id, payment_id, service_key, label, amount_cents, position, kind, duration_minutes)
-         values ($1, $2, $3, $4, $5, $6, $7, $8)`,
-        [crypto.randomUUID(), paymentId, line.key, line.label, line.amount, line.position, line.kind, line.duration],
+        `insert into payment_items (
+           id, payment_id, service_key, label, amount_cents, position, kind, duration_minutes, technician_id
+         ) values ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+        [crypto.randomUUID(), paymentId, line.key, line.label, line.amount, line.position, line.kind, line.duration, line.technicianId],
       );
     }
     if (input.appointmentId) {
@@ -326,19 +354,21 @@ export async function insertPayment(
         customerId: input.customerId,
         customerName: String(customers[0].name),
         technicianId: input.technicianId,
-        technicianName: String(technicians[0].name),
+        technicianName: [...new Set(saved.map((line) => technicianName.get(line.technicianId) ?? ""))].filter(Boolean).join("、"),
         appointmentId: input.appointmentId,
         method: input.method,
         status: "paid",
         subtotalCents: subtotal,
         chargesCents: charges,
         totalCents: total,
-        paidAt: iso(inserted[0]?.paid_at),
+        paidAt: input.paidAt,
         items: saved.map((line) => ({
           key: line.key,
           label: line.label,
           amountCents: line.amount,
           kind: line.kind,
+          technicianId: line.technicianId,
+          technicianName: technicianName.get(line.technicianId) ?? "",
         })),
       },
     };

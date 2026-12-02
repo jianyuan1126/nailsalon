@@ -48,10 +48,29 @@ export async function buildReport(
   const start = new Date(`${from}T00:00:00+08:00`).toISOString();
   const end = new Date(`${to}T00:00:00+08:00`).toISOString();
   const [payments, counts, staff, services, customers, lines] = await Promise.all([
-    sql<{ method: string; total_cents: number; paid_at: Date | string }>(
-      `select method, total_cents, paid_at from payments
-       where stage = $1 and status = 'paid' and paid_at >= $2 and paid_at < $3
-         and ($4::text is null or technician_id = $4)`,
+    sql<{ id: string; method: string; amount: number; paid_at: Date | string }>(
+      `select p.id, p.method, p.total_cents as amount, p.paid_at
+       from payments p
+       where p.stage = $1 and p.status = 'paid' and p.paid_at >= $2 and p.paid_at < $3
+         and $4::text is null
+       union all
+       select p.id, p.method, sum(i.amount_cents)::int as amount, p.paid_at
+       from payment_items i
+       join payments p on p.id = i.payment_id
+       where $4::text is not null
+         and p.stage = $1 and p.status = 'paid' and i.technician_id = $4
+         and p.paid_at >= $2 and p.paid_at < $3
+       group by p.id, p.method, p.paid_at
+       union all
+       select p.id, p.method, p.total_cents as amount, p.paid_at
+       from payments p
+       where $4::text is not null
+         and p.stage = $1 and p.status = 'paid' and p.technician_id = $4
+         and p.paid_at >= $2 and p.paid_at < $3
+         and not exists (
+           select 1 from payment_items i
+           where i.payment_id = p.id and i.technician_id is not null
+         )`,
       [stage, start, end, technicianId],
     ),
     sql<{ status: string; count: number }>(
@@ -63,13 +82,29 @@ export async function buildReport(
     ),
     sql<{ id: string; name: string; revenue: number; payments: number }>(
       `select t.id, t.name,
-              coalesce(sum(p.total_cents), 0)::int as revenue,
-              count(p.id)::int as payments
+              coalesce(split.revenue, 0)::int as revenue,
+              coalesce(split.payments, 0)::int as payments
        from technicians t
-       left join payments p on p.technician_id = t.id and p.stage = t.stage and p.status = 'paid'
-         and p.paid_at >= $2 and p.paid_at < $3
+       left join lateral (
+         select coalesce(sum(amount), 0)::int as revenue, count(distinct payment_id)::int as payments
+         from (
+           select p.id as payment_id, i.amount_cents as amount
+           from payment_items i
+           join payments p on p.id = i.payment_id
+           where p.stage = t.stage and p.status = 'paid' and i.technician_id = t.id
+             and p.paid_at >= $2 and p.paid_at < $3
+           union all
+           select p.id as payment_id, p.total_cents as amount
+           from payments p
+           where p.stage = t.stage and p.status = 'paid' and p.technician_id = t.id
+             and p.paid_at >= $2 and p.paid_at < $3
+             and not exists (
+               select 1 from payment_items i
+               where i.payment_id = p.id and i.technician_id is not null
+             )
+         ) shares
+       ) split on true
        where t.stage = $1 and ($4::text is null or t.id = $4)
-       group by t.id, t.name
        order by revenue desc, t.name asc`,
       [stage, start, end, technicianId],
     ),
@@ -78,18 +113,33 @@ export async function buildReport(
        from payment_items i
        join payments p on p.id = i.payment_id
        where p.stage = $1 and p.status = 'paid' and p.paid_at >= $2 and p.paid_at < $3
-         and ($4::text is null or p.technician_id = $4)
+         and ($4::text is null or coalesce(i.technician_id, p.technician_id) = $4)
        group by i.label
        order by count desc, revenue desc
        limit 20`,
       [stage, start, end, technicianId],
     ),
     sql<{ id: string; name: string; spent: number; visits: number }>(
-      `select c.id, c.name, coalesce(sum(p.total_cents), 0)::int as spent, count(p.id)::int as visits
+      `select c.id, c.name, coalesce(sum(share.amount), 0)::int as spent, count(distinct share.payment_id)::int as visits
        from customers c
-       join payments p on p.customer_id = c.id and p.stage = c.stage and p.status = 'paid'
-         and p.paid_at >= $2 and p.paid_at < $3
-       where c.stage = $1 and ($4::text is null or p.technician_id = $4)
+       join (
+         select p.customer_id, p.id as payment_id, i.amount_cents as amount
+         from payment_items i
+         join payments p on p.id = i.payment_id
+         where p.stage = $1 and p.status = 'paid' and p.paid_at >= $2 and p.paid_at < $3
+           and i.technician_id is not null
+           and ($4::text is null or i.technician_id = $4)
+         union all
+         select p.customer_id, p.id as payment_id, p.total_cents as amount
+         from payments p
+         where p.stage = $1 and p.status = 'paid' and p.paid_at >= $2 and p.paid_at < $3
+           and ($4::text is null or p.technician_id = $4)
+           and not exists (
+             select 1 from payment_items i
+             where i.payment_id = p.id and i.technician_id is not null
+           )
+       ) share on share.customer_id = c.id
+       where c.stage = $1
        group by c.id, c.name
        order by spent desc
        limit 30`,
@@ -104,15 +154,30 @@ export async function buildReport(
       status: string;
       total_cents: number;
       label: string | null;
+      item_technician_name: string | null;
     }>(
       `select p.id, p.paid_at, c.name as customer_name, t.name as technician_name,
-              p.method, p.status, p.total_cents, i.label
+              p.method, p.status, p.total_cents, i.label, it.name as item_technician_name
        from payments p
        join customers c on c.id = p.customer_id
        join technicians t on t.id = p.technician_id
        left join payment_items i on i.payment_id = p.id
+       left join technicians it on it.id = i.technician_id
        where p.stage = $1 and p.paid_at >= $2 and p.paid_at < $3
-         and ($4::text is null or p.technician_id = $4)
+         and (
+           $4::text is null
+           or exists (
+             select 1 from payment_items owned
+             where owned.payment_id = p.id and owned.technician_id = $4
+           )
+           or (
+             p.technician_id = $4
+             and not exists (
+               select 1 from payment_items owned
+               where owned.payment_id = p.id and owned.technician_id is not null
+             )
+           )
+         )
        order by p.paid_at desc, i.position asc
        limit 800`,
       [stage, start, end, technicianId],
@@ -120,10 +185,12 @@ export async function buildReport(
   ]);
 
   const dailyMap = new Map<string, number>();
+  const paymentIds = new Set<string>();
   let cash = 0;
   let tng = 0;
   for (const row of payments) {
-    const amount = asInt(row.total_cents);
+    const amount = asInt(row.amount);
+    paymentIds.add(String(row.id));
     if (row.method === "cash") cash += amount;
     else tng += amount;
     const date = zonedDate(iso(row.paid_at));
@@ -149,7 +216,10 @@ export async function buildReport(
       seen.set(id, transaction);
       transactions.push(transaction);
     }
-    if (row.label) transaction.items = transaction.items ? `${transaction.items}、${row.label}` : String(row.label);
+    if (row.label) {
+      const label = row.item_technician_name ? `${row.label} ${row.item_technician_name}` : String(row.label);
+      transaction.items = transaction.items ? `${transaction.items}、${label}` : label;
+    }
   }
 
   return {
@@ -158,7 +228,7 @@ export async function buildReport(
     revenueCents: cash + tng,
     cashCents: cash,
     tngCents: tng,
-    paymentCount: payments.length,
+    paymentCount: paymentIds.size,
     completedAppointments: countOf("completed"),
     cancelledAppointments: countOf("cancelled"),
     staff: staff.map((row) => {

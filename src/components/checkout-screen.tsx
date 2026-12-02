@@ -5,17 +5,25 @@ import { useSearchParams } from "next/navigation";
 import { api } from "@/lib/api-client";
 import { isAdmin } from "@/lib/access";
 import { daysUntilBirthday } from "@/lib/birthday";
-import { formatTime, salonToday, zonedDate } from "@/lib/format";
+import { formatStamp, formatTime, salonToday, zonedClock, zonedDate } from "@/lib/format";
 import { formatRM, parseRinggit } from "@/lib/money";
 import type { Appointment, CatalogService, Customer, Payment, PayMethod, Technician } from "@/lib/types";
 import { CustomerDialog } from "@/components/customer-dialog";
 import { useQuery } from "@/components/gate";
 import { BigButton, ErrorBlock, Field, LoadingBlock, Money, Panel, TextInput } from "@/components/widgets";
 import { Button } from "@/components/ui/button";
-import { Banknote, Check, Trash2 } from "lucide-react";
+import { Banknote, Calendar, Check, Clock, Trash2 } from "lucide-react";
 
 type Session = { role: string };
-type Line = { localId: string; serviceId: string; name: string; manual: boolean; catalogCents: number | null; amount: string };
+type Line = {
+  localId: string;
+  serviceId: string;
+  name: string;
+  manual: boolean;
+  catalogCents: number | null;
+  amount: string;
+  technicianId: string;
+};
 
 export function CheckoutScreen() {
   const params = useSearchParams();
@@ -30,7 +38,9 @@ export function CheckoutScreen() {
   const catalog = useQuery<{ services: CatalogService[] }>("/api/services");
   const admin = session.data ? isAdmin(session.data.role) : false;
   const [customerId, setCustomerId] = useState(customerParam);
-  const [technicianPick, setTechnicianPick] = useState(techParam);
+  const [artistIds, setArtistIds] = useState<string[]>(techParam ? [techParam] : []);
+  const [visitDate, setVisitDate] = useState(salonToday());
+  const [visitTime, setVisitTime] = useState(() => zonedClock(new Date().toISOString()));
   const [appointmentId, setAppointmentId] = useState(appointmentParam);
   const [lines, setLines] = useState<Line[]>([]);
   const [loadedAppointment, setLoadedAppointment] = useState("");
@@ -49,7 +59,10 @@ export function CheckoutScreen() {
   const customers = customersQuery.data?.customers ?? [];
   const technicians = (techsQuery.data?.technicians ?? []).filter((person) => person.active);
   const services = catalog.data?.services ?? [];
-  const technicianId = technicianPick || technicians.find((person) => person.name === "Yuki")?.id || technicians[0]?.id || "";
+  const fallbackArtist = technicians.find((person) => person.name === "Yuki")?.id || technicians[0]?.id || "";
+  const selectedArtists = (artistIds.length > 0 ? artistIds : fallbackArtist ? [fallbackArtist] : []).filter((id) =>
+    technicians.some((person) => person.id === id),
+  );
   const needle = query.trim().toLowerCase();
   const filtered = customers.filter((customer) => `${customer.name} ${customer.phone}`.toLowerCase().includes(needle)).slice(0, 6);
   const selectedCustomer = customers.find((customer) => customer.id === customerId);
@@ -64,7 +77,7 @@ export function CheckoutScreen() {
     if (!customerParam && !appointmentParam) return;
     startTransition(() => {
       setCustomerId(customerParam);
-      if (techParam) setTechnicianPick(techParam);
+      setArtistIds(techParam ? [techParam] : []);
       setAppointmentId(appointmentParam);
       setLoadedAppointment("");
       setLoose(false);
@@ -85,8 +98,10 @@ export function CheckoutScreen() {
     const appointment = appointments.find((item) => item.id === appointmentId);
     if (!appointment) return;
     startTransition(() => {
-      setTechnicianPick(appointment.technicianId);
+      setArtistIds([appointment.technicianId]);
       setLines(linesFrom(appointment));
+      setVisitDate(zonedDate(appointment.startsAt));
+      setVisitTime(zonedClock(appointment.startsAt));
       setLoadedAppointment(appointmentId);
     });
   }, [appointmentId, appointments, loadedAppointment]);
@@ -125,6 +140,7 @@ export function CheckoutScreen() {
           manual: service.manualPrice,
           catalogCents: service.priceCents,
           amount: service.priceCents == null ? "" : String(service.priceCents / 100),
+          technicianId: selectedArtists[0] ?? "",
         },
       ];
     });
@@ -140,10 +156,28 @@ export function CheckoutScreen() {
     setAppointmentId("");
     setLoadedAppointment("");
     setLoose(false);
+    setArtistIds([]);
+    setVisitDate(salonToday());
+    setVisitTime(zonedClock(new Date().toISOString()));
+  }
+
+  function toggleArtist(id: string) {
+    const current = selectedArtists;
+    if (current.includes(id)) {
+      if (current.length === 1) return;
+      const next = current.filter((artist) => artist !== id);
+      const fallback = next[0] ?? "";
+      setArtistIds(next);
+      setLines((rows) => rows.map((line) => (line.technicianId === id ? { ...line, technicianId: fallback } : line)));
+      return;
+    }
+    setArtistIds([...current, id]);
   }
 
   async function charge() {
-    if (!selectedCustomer || !technicianId || !method || total <= 0) return;
+    const owners = lines.map((line) => (selectedArtists.length === 1 ? selectedArtists[0] : line.technicianId));
+    if (!selectedCustomer || selectedArtists.length === 0 || !visitDate || !visitTime || !method || total <= 0) return;
+    if (owners.some((owner) => !owner || !selectedArtists.includes(owner))) return;
     setSaving(true);
     setError(null);
     try {
@@ -151,16 +185,19 @@ export function CheckoutScreen() {
         method: "POST",
         body: JSON.stringify({
           customerId: selectedCustomer.id,
-          technicianId,
+          technicianId: selectedArtists[0],
           appointmentId: appointmentId || null,
+          date: visitDate,
+          time: visitTime,
           method,
-          items: lines.map((line) => {
+          items: lines.map((line, index) => {
             const amount = parseRinggit(line.amount);
+            const technicianId = owners[index];
             if (line.manual || (admin && amount && amount !== line.catalogCents)) {
-              return { serviceId: line.serviceId, amountCents: amount ?? undefined };
+              return { serviceId: line.serviceId, technicianId, amountCents: amount ?? undefined };
             }
-            if (line.catalogCents != null && amount === line.catalogCents) return { serviceId: line.serviceId, amountCents: amount };
-            return { serviceId: line.serviceId, amountCents: amount ?? undefined };
+            if (line.catalogCents != null && amount === line.catalogCents) return { serviceId: line.serviceId, technicianId, amountCents: amount };
+            return { serviceId: line.serviceId, technicianId, amountCents: amount ?? undefined };
           }),
         }),
       });
@@ -187,13 +224,16 @@ export function CheckoutScreen() {
         </div>
         <Panel className="paid-rise">
           <p className="text-sm text-muted-foreground">
-            {receipt.customerName} · {receipt.technicianName} · {receipt.method === "cash" ? "CASH" : "TNG"}
+            {formatStamp(receipt.paidAt)} · {receipt.customerName} · {receipt.technicianName} · {receipt.method === "cash" ? "CASH" : "TNG"}
           </p>
           <Money cents={receipt.totalCents} className="paid-amount mt-2 block text-5xl" />
           <ul className="mt-4 grid gap-1 text-sm">
             {receipt.items.map((item, index) => (
               <li key={`${item.key}-${index}`} className="flex justify-between gap-3">
-                <span>{item.label}</span>
+                <span>
+                  {item.label}
+                  {item.technicianName ? ` · ${item.technicianName}` : ""}
+                </span>
                 <span>{formatRM(item.amountCents)}</span>
               </li>
             ))}
@@ -207,7 +247,14 @@ export function CheckoutScreen() {
     );
   }
 
-  const missing = [!selectedCustomer ? "顾客" : null, total <= 0 ? "项目" : null, !method ? "付款方式" : null].filter(Boolean);
+  const unassigned = selectedArtists.length > 1 && lines.some((line) => !selectedArtists.includes(line.technicianId));
+  const missing = [
+    !selectedCustomer ? "顾客" : null,
+    !visitDate || !visitTime ? "日期和时间" : null,
+    total <= 0 ? "项目" : null,
+    unassigned ? "项目的美甲师" : null,
+    !method ? "付款方式" : null,
+  ].filter(Boolean);
 
   return (
     <div className="grid gap-5 pb-28">
@@ -264,10 +311,18 @@ export function CheckoutScreen() {
             </div>
           </Field>
         ) : null}
+        <div className="grid grid-cols-2 gap-3">
+          <Field label="日期" htmlFor="visit-date">
+            <PickerField id="visit-date" type="date" value={visitDate} display={showDate(visitDate)} onChange={setVisitDate} />
+          </Field>
+          <Field label="时间" htmlFor="visit-time">
+            <PickerField id="visit-time" type="time" value={visitTime} display={showTime(visitTime)} onChange={setVisitTime} />
+          </Field>
+        </div>
         <Field label="美甲师">
           <div className="flex flex-wrap gap-2">
             {technicians.map((person) => (
-              <Button key={person.id} type="button" variant={person.id === technicianId ? "default" : "outline"} className="h-11 rounded-full px-4" onClick={() => setTechnicianPick(person.id)}>
+              <Button key={person.id} type="button" variant={selectedArtists.includes(person.id) ? "default" : "outline"} aria-pressed={selectedArtists.includes(person.id)} className="h-11 rounded-full px-4" onClick={() => toggleArtist(person.id)}>
                 {person.name}
               </Button>
             ))}
@@ -316,27 +371,48 @@ export function CheckoutScreen() {
         </div>
         {lines.length === 0 ? <p className="text-sm text-muted-foreground">还没有项目。</p> : null}
         {lines.map((line) => (
-          <div key={line.localId} className="flex items-center gap-2 rounded-2xl bg-primary/10 px-3 py-2">
-            <span className="flex-1 text-sm font-medium">{line.name}</span>
-            {line.manual || admin ? (
-              <TextInput
-                className="max-w-28"
-                aria-label={`${line.name}价格`}
-                value={line.amount}
-                onChange={(event) => setLines((current) => current.map((item) => (item.localId === line.localId ? { ...item, amount: event.target.value } : item)))}
-              />
-            ) : (
-              <span className="text-sm">{formatRM(line.catalogCents ?? 0)}</span>
-            )}
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon"
-              aria-label={`去掉${line.name}`}
-              onClick={() => setLines((current) => current.filter((item) => item.localId !== line.localId))}
-            >
-              <Trash2 />
-            </Button>
+          <div key={line.localId} className="grid gap-2 rounded-2xl bg-primary/10 px-3 py-2">
+            <div className="flex items-center gap-2">
+              <span className="flex-1 text-sm font-medium">{line.name}</span>
+              {line.manual || admin ? (
+                <TextInput
+                  className="max-w-28"
+                  aria-label={`${line.name}价格`}
+                  value={line.amount}
+                  onChange={(event) => setLines((current) => current.map((item) => (item.localId === line.localId ? { ...item, amount: event.target.value } : item)))}
+                />
+              ) : (
+                <span className="text-sm">{formatRM(line.catalogCents ?? 0)}</span>
+              )}
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                aria-label={`去掉${line.name}`}
+                onClick={() => setLines((current) => current.filter((item) => item.localId !== line.localId))}
+              >
+                <Trash2 />
+              </Button>
+            </div>
+            {selectedArtists.length > 1 ? (
+              <div className="flex flex-wrap gap-2">
+                {selectedArtists.map((id) => {
+                  const person = technicians.find((artist) => artist.id === id);
+                  return (
+                    <Button
+                      key={id}
+                      type="button"
+                      variant={line.technicianId === id ? "default" : "outline"}
+                      aria-pressed={line.technicianId === id}
+                      className="h-8 rounded-full px-3 text-xs"
+                      onClick={() => setLines((current) => current.map((item) => (item.localId === line.localId ? { ...item, technicianId: id } : item)))}
+                    >
+                      {person?.name ?? "美甲师"}
+                    </Button>
+                  );
+                })}
+              </div>
+            ) : null}
           </div>
         ))}
         <div className="flex flex-wrap items-baseline justify-between gap-2 text-sm">
@@ -377,7 +453,49 @@ function linesFrom(appointment: Appointment): Line[] {
       manual: line.manualPrice,
       catalogCents: line.priceCents,
       amount: line.priceCents == null ? "" : String(line.priceCents / 100),
+      technicianId: appointment.technicianId,
     }));
+}
+
+function showDate(value: string): string {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
+  if (!match) return "选择日期";
+  return `${match[1]}/${match[2]}/${match[3]}`;
+}
+
+function showTime(value: string): string {
+  return /^\d{2}:\d{2}$/.test(value) ? value : "选择时间";
+}
+
+function PickerField({
+  id,
+  type,
+  value,
+  display,
+  onChange,
+}: {
+  id: string;
+  type: "date" | "time";
+  value: string;
+  display: string;
+  onChange: (value: string) => void;
+}) {
+  return (
+    <div className="relative h-12 min-w-0 overflow-hidden rounded-[10px] border border-input bg-card focus-within:border-ring focus-within:ring-3 focus-within:ring-ring/40">
+      <span className="pointer-events-none flex h-full items-center justify-between gap-2 px-3.5 text-base">
+        <span className="truncate">{display}</span>
+        {type === "date" ? <Calendar className="size-4 shrink-0 text-muted-foreground" /> : <Clock className="size-4 shrink-0 text-muted-foreground" />}
+      </span>
+      <input
+        id={id}
+        type={type}
+        value={value}
+        required
+        onChange={(event) => onChange(event.target.value)}
+        className="absolute inset-0 z-10 h-full w-full cursor-pointer opacity-0"
+      />
+    </div>
+  );
 }
 
 function chooseVisit(list: Appointment[]): Appointment {

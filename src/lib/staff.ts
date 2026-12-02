@@ -324,11 +324,25 @@ export async function staffAccount(stage: Stage, technicianId: string): Promise<
 
 export async function staffRevenue(stage: Stage, technicianId: string, start: string | null, end: string | null): Promise<number> {
   const rows = await sql<{ total: number }>(
-    `select coalesce(sum(total_cents), 0)::int as total
-     from payments
-     where stage = $1 and technician_id = $2 and status = 'paid'
-       and ($3::timestamptz is null or paid_at >= $3)
-       and ($4::timestamptz is null or paid_at < $4)`,
+    `select coalesce(sum(amount), 0)::int as total
+     from (
+       select i.amount_cents as amount
+       from payment_items i
+       join payments p on p.id = i.payment_id
+       where p.stage = $1 and p.status = 'paid' and i.technician_id = $2
+         and ($3::timestamptz is null or p.paid_at >= $3)
+         and ($4::timestamptz is null or p.paid_at < $4)
+       union all
+       select p.total_cents as amount
+       from payments p
+       where p.stage = $1 and p.status = 'paid' and p.technician_id = $2
+         and ($3::timestamptz is null or p.paid_at >= $3)
+         and ($4::timestamptz is null or p.paid_at < $4)
+         and not exists (
+           select 1 from payment_items i
+           where i.payment_id = p.id and i.technician_id is not null
+         )
+     ) shares`,
     [stage, technicianId, start, end],
   );
   return asInt(rows[0]?.total);

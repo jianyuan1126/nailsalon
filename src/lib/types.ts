@@ -109,6 +109,8 @@ export type PaymentItem = {
   label: string;
   amountCents: number;
   kind: string;
+  technicianId: string | null;
+  technicianName: string;
 };
 
 export type PayMethod = "cash" | "tng";
