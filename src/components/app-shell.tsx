@@ -141,18 +141,20 @@ function Frame({ children }: { children: React.ReactNode }) {
         </div>
       </aside>
       <div className="min-w-0">
-        <div className={cn("mx-auto flex w-full flex-col px-4 pt-4 pb-28 md:px-8 md:pt-8 md:pb-16", wide ? "max-w-6xl" : "max-w-3xl")}>
-          <header className="mb-5 flex items-center justify-between md:hidden">
-            <Wordmark compact />
-            <button
-              type="button"
-              className="inline-flex h-10 items-center gap-2 rounded-[10px] border border-border bg-card px-3 text-sm"
-              onClick={() => void lockShop()}
-            >
-              <LogOut className="size-4" aria-hidden />
-              Sign out
-            </button>
-          </header>
+        <div className={cn("mx-auto flex w-full flex-col px-4 pb-28 md:px-8 md:pt-8 md:pb-16", pathname === "/" ? "pt-4" : "pt-3", wide ? "max-w-6xl" : "max-w-3xl")}>
+          {pathname === "/" ? (
+            <header className="mb-5 flex items-center justify-between md:hidden">
+              <Wordmark compact />
+              <button
+                type="button"
+                className="inline-flex h-10 items-center gap-2 rounded-[10px] border border-border bg-card px-3 text-sm"
+                onClick={() => void lockShop()}
+              >
+                <LogOut className="size-4" aria-hidden />
+                Sign out
+              </button>
+            </header>
+          ) : null}
           {locked ? <Locked /> : children}
         </div>
       </div>

@@ -102,35 +102,37 @@ export function BookScreen() {
           </div>
         }
       />
-      <select
-        aria-label="月份"
-        className="select-chevron h-10 w-fit appearance-none rounded-[10px] border border-input bg-card bg-[image:var(--select-chevron)] bg-no-repeat bg-[length:1rem] bg-[position:right_0.7rem_center] py-0 pr-9 pl-4 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/40"
-        value={monthStart(date)}
-        onChange={(event) => {
-          setDate(event.target.value);
-          setPickedDay(event.target.value);
-        }}
-      >
-        {upcomingMonths(today).map((month) => (
-          <option key={month} value={month}>
-            {monthChip(month)}
-          </option>
-        ))}
-      </select>
-      <div className="flex gap-2 overflow-x-auto pb-1">
-        <Button variant={technicianId === "" ? "secondary" : "outline"} className="rounded-full" onClick={() => setTechnicianId("")}>
-          全部
-        </Button>
-        {technicians.map((person) => (
-          <Button
-            key={person.id}
-            variant={technicianId === person.id ? "secondary" : "outline"}
-            className="rounded-full"
-            onClick={() => setTechnicianId(person.id)}
-          >
-            {person.name}
+      <div className="flex items-center gap-2">
+        <div className="flex min-w-0 flex-1 gap-2 overflow-x-auto pb-1">
+          <Button variant={technicianId === "" ? "secondary" : "outline"} className="rounded-full" onClick={() => setTechnicianId("")}>
+            全部
           </Button>
-        ))}
+          {technicians.map((person) => (
+            <Button
+              key={person.id}
+              variant={technicianId === person.id ? "secondary" : "outline"}
+              className="rounded-full"
+              onClick={() => setTechnicianId(person.id)}
+            >
+              {person.name}
+            </Button>
+          ))}
+        </div>
+        <select
+          aria-label="月份"
+          className="select-chevron h-10 w-fit shrink-0 appearance-none rounded-[10px] border border-input bg-card bg-[image:var(--select-chevron)] bg-no-repeat bg-[length:1rem] bg-[position:right_0.7rem_center] py-0 pr-9 pl-3 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/40"
+          value={monthStart(date)}
+          onChange={(event) => {
+            setDate(event.target.value);
+            setPickedDay(event.target.value);
+          }}
+        >
+          {upcomingMonths(today).map((month) => (
+            <option key={month} value={month}>
+              {monthChip(month)}
+            </option>
+          ))}
+        </select>
       </div>
       <MonthGrid
         today={today}
