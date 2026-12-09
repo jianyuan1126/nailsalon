@@ -183,10 +183,11 @@ function CommissionEditor() {
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
-    if (!query.data || rows) return;
+    const data = query.data;
+    if (!data || rows) return;
     startTransition(() => {
       setRows(
-        query.data.tiers.map((tier) => ({
+        data.tiers.map((tier) => ({
           max: String(tier.maxCents / 100),
           rate: formatRate(tier.rateBps).replace("%", ""),
         })),
