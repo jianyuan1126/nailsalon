@@ -1,7 +1,8 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { api } from "@/lib/api-client";
+import { customerPagePath } from "@/lib/customer-page";
 import { isAdmin } from "@/lib/access";
 import { appointmentMinutes } from "@/lib/schedule";
 import { clockMinutes, formatTime, minutesToClock, zonedClock, zonedDate } from "@/lib/format";
@@ -75,7 +76,6 @@ function BookingForm({
   onSaved: () => void;
 }) {
   const session = useQuery<Session>("/api/session");
-  const customersQuery = useQuery<{ customers: Customer[] }>("/api/customers");
   const admin = session.data ? isAdmin(session.data.role) : false;
   const active = technicians.filter((person) => person.active);
   const [walkIn, setWalkIn] = useState(appointment?.walkIn ?? false);
@@ -83,6 +83,8 @@ function BookingForm({
   const [walkPhone, setWalkPhone] = useState(appointment?.walkIn ? appointment.customerPhone : "");
   const [customerId, setCustomerId] = useState(appointment?.customerId ?? "");
   const [query, setQuery] = useState("");
+  const [matches, setMatches] = useState<Customer[]>([]);
+  const [chosenCustomer, setChosenCustomer] = useState<Customer | null>(null);
   const [technicianId, setTechnicianId] = useState(appointment?.technicianId ?? initial?.technicianId ?? active[0]?.id ?? "");
   const [date, setDate] = useState(appointment ? zonedDate(appointment.startsAt) : (initial?.date ?? ""));
   const [start, setStart] = useState(appointment ? zonedClock(appointment.startsAt) : (initial?.start ?? "10:00"));
@@ -107,9 +109,30 @@ function BookingForm({
   const [saving, setSaving] = useState(false);
   const labelsQuery = useQuery<{ labels: ShopLabel[] }>("/api/labels");
 
-  const customers = customersQuery.data?.customers ?? [];
-  const needle = query.trim().toLowerCase();
-  const filtered = customers.filter((customer) => `${customer.name} ${customer.phone}`.toLowerCase().includes(needle)).slice(0, 5);
+  const selected =
+    chosenCustomer?.id === customerId
+      ? chosenCustomer
+      : appointment && customerId && appointment.customerId === customerId
+        ? { id: appointment.customerId, name: appointment.customerName, phone: appointment.customerPhone }
+        : null;
+
+  useEffect(() => {
+    if (walkIn || customerId) return;
+    let cancelled = false;
+    const handle = setTimeout(() => {
+      api<{ customers: Customer[] }>(customerPagePath(query, null, 8))
+        .then((page) => {
+          if (!cancelled) setMatches(page.customers);
+        })
+        .catch(() => {
+          if (!cancelled) setMatches([]);
+        });
+    }, query.trim() ? 200 : 0);
+    return () => {
+      cancelled = true;
+      clearTimeout(handle);
+    };
+  }, [query, walkIn, customerId]);
   const chosen = services.filter((service) => picked.includes(service.id));
   const minutes = appointmentMinutes(chosen.map((service) => service.durationMinutes));
   const startMinutes = clockMinutes(start);
@@ -211,11 +234,11 @@ function BookingForm({
         </div>
       ) : (
         <Field label="顾客">
-          {customers.find((customer) => customer.id === customerId) ? (
+          {selected ? (
             <div className="flex min-w-0 items-center justify-between gap-2 rounded-[10px] bg-secondary px-3 py-2">
-              <span className="font-medium">{customers.find((customer) => customer.id === customerId)?.name}</span>
+              <span className="font-medium">{selected.name}</span>
               {appointment ? null : (
-                <Button type="button" variant="ghost" onClick={() => setCustomerId("")}>
+                <Button type="button" variant="ghost" onClick={() => { setChosenCustomer(null); setCustomerId(""); }}>
                   换一位
                 </Button>
               )}
@@ -223,8 +246,8 @@ function BookingForm({
           ) : (
             <div className="grid gap-2">
               <TextInput value={query} onChange={(event) => setQuery(event.target.value)} placeholder="搜名字或手机号" aria-label="搜索顾客" />
-              {filtered.map((customer) => (
-                <button key={customer.id} type="button" className="rounded-[10px] bg-muted px-3 py-2 text-left" onClick={() => setCustomerId(customer.id)}>
+              {matches.map((customer) => (
+                <button key={customer.id} type="button" className="rounded-[10px] bg-muted px-3 py-2 text-left" onClick={() => { setChosenCustomer(customer); setCustomerId(customer.id); }}>
                   {customer.name}
                   <span className="ml-2 text-sm text-muted-foreground">{customer.phone}</span>
                 </button>
@@ -372,8 +395,8 @@ function BookingForm({
         open={customerOpen}
         onOpenChange={setCustomerOpen}
         onSaved={(customer) => {
+          setChosenCustomer(customer);
           setCustomerId(customer.id);
-          void customersQuery.reload();
         }}
       />
     </form>

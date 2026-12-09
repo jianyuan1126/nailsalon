@@ -5,6 +5,7 @@ import { useSearchParams } from "next/navigation";
 import { api } from "@/lib/api-client";
 import { isAdmin } from "@/lib/access";
 import { daysUntilBirthday } from "@/lib/birthday";
+import { customerPagePath } from "@/lib/customer-page";
 import { formatStamp, formatTime, salonToday, zonedClock, zonedDate } from "@/lib/format";
 import { formatRM, parseRinggit } from "@/lib/money";
 import type { Appointment, CatalogService, Customer, Payment, PayMethod, Technician } from "@/lib/types";
@@ -33,7 +34,6 @@ export function CheckoutScreen() {
   const link = `${customerParam}|${techParam}|${appointmentParam}`;
   const appliedLink = useRef(link);
   const session = useQuery<Session>("/api/session");
-  const customersQuery = useQuery<{ customers: Customer[] }>("/api/customers");
   const techsQuery = useQuery<{ technicians: Technician[] }>("/api/technicians");
   const catalog = useQuery<{ services: CatalogService[] }>("/api/services");
   const admin = session.data ? isAdmin(session.data.role) : false;
@@ -47,6 +47,9 @@ export function CheckoutScreen() {
   const [loose, setLoose] = useState(false);
   const [method, setMethod] = useState<PayMethod | "">("");
   const [query, setQuery] = useState("");
+  const [matches, setMatches] = useState<Customer[]>([]);
+  const [picked, setPicked] = useState<Customer | null>(null);
+  const [matchError, setMatchError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [receipt, setReceipt] = useState<Payment | null>(null);
@@ -56,16 +59,13 @@ export function CheckoutScreen() {
     customerId ? `/api/appointments?customer=${customerId}&open=1` : "/api/session",
   );
 
-  const customers = customersQuery.data?.customers ?? [];
   const technicians = (techsQuery.data?.technicians ?? []).filter((person) => person.active);
   const services = catalog.data?.services ?? [];
   const fallbackArtist = technicians.find((person) => person.name === "Yuki")?.id || technicians[0]?.id || "";
   const selectedArtists = (artistIds.length > 0 ? artistIds : fallbackArtist ? [fallbackArtist] : []).filter((id) =>
     technicians.some((person) => person.id === id),
   );
-  const needle = query.trim().toLowerCase();
-  const filtered = customers.filter((customer) => `${customer.name} ${customer.phone}`.toLowerCase().includes(needle)).slice(0, 6);
-  const selectedCustomer = customers.find((customer) => customer.id === customerId);
+  const selectedCustomer = picked?.id === customerId ? picked : null;
   const appointments = useMemo(() => {
     if (!customerId || !openAppointments.data || !("appointments" in openAppointments.data)) return [];
     return openAppointments.data.appointments.slice().sort((a, b) => a.startsAt.localeCompare(b.startsAt));
@@ -85,6 +85,45 @@ export function CheckoutScreen() {
       setQuery("");
     });
   }, [link, customerParam, techParam, appointmentParam]);
+
+  useEffect(() => {
+    if (!customerId) {
+      setPicked(null);
+      return;
+    }
+    let cancelled = false;
+    api<{ customer: Customer }>(`/api/customers/${customerId}`)
+      .then((result) => {
+        if (!cancelled) setPicked(result.customer);
+      })
+      .catch(() => {
+        if (cancelled) return;
+        setPicked((current) => (current?.id === customerId ? current : null));
+        setMatchError("找不到这位顾客");
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [customerId]);
+
+  useEffect(() => {
+    if (customerId) return;
+    let cancelled = false;
+    const handle = setTimeout(() => {
+      setMatchError(null);
+      api<{ customers: Customer[] }>(customerPagePath(query, null, 8))
+        .then((page) => {
+          if (!cancelled) setMatches(page.customers);
+        })
+        .catch((err: unknown) => {
+          if (!cancelled) setMatchError(err instanceof Error ? err.message : "没有找到顾客");
+        });
+    }, query.trim() ? 200 : 0);
+    return () => {
+      cancelled = true;
+      clearTimeout(handle);
+    };
+  }, [query, customerId]);
 
   useEffect(() => {
     if (!customerId || loose || appointmentId || !openAppointments.data) return;
@@ -115,15 +154,11 @@ export function CheckoutScreen() {
   }, [services]);
   const manuals = services.filter((service) => service.manualPrice);
 
-  if (
-    (customersQuery.loading && !customersQuery.data) ||
-    (techsQuery.loading && !techsQuery.data) ||
-    (catalog.loading && !catalog.data)
-  ) {
+  if ((techsQuery.loading && !techsQuery.data) || (catalog.loading && !catalog.data)) {
     return <LoadingBlock />;
   }
-  if (customersQuery.error || techsQuery.error || catalog.error) {
-    return <ErrorBlock message={customersQuery.error ?? techsQuery.error ?? catalog.error ?? "没有打开收银"} onRetry={() => void customersQuery.reload()} />;
+  if (techsQuery.error || catalog.error) {
+    return <ErrorBlock message={techsQuery.error ?? catalog.error ?? "没有打开收银"} onRetry={() => void techsQuery.reload()} />;
   }
 
   function toggleService(service: CatalogService) {
@@ -274,15 +309,18 @@ export function CheckoutScreen() {
                 换一位
               </Button>
             </div>
+          ) : customerId ? (
+            <p className="rounded-2xl bg-secondary px-3 py-2 text-sm text-muted-foreground">{matchError ?? "正在读取顾客…"}</p>
           ) : (
             <div className="grid gap-2">
               <TextInput value={query} onChange={(event) => setQuery(event.target.value)} placeholder="搜名字或手机号" aria-label="搜索顾客" />
-              {filtered.map((customer) => (
-                <button key={customer.id} type="button" className="rounded-2xl bg-muted px-3 py-2 text-left" onClick={() => { setLoose(false); setAppointmentId(""); setLoadedAppointment(""); setLines([]); setCustomerId(customer.id); }}>
+              {matches.map((customer) => (
+                <button key={customer.id} type="button" className="rounded-2xl bg-muted px-3 py-2 text-left" onClick={() => { setPicked(customer); setLoose(false); setAppointmentId(""); setLoadedAppointment(""); setLines([]); setCustomerId(customer.id); }}>
                   <span className="block font-medium">{customer.name}</span>
                   <span className="text-sm text-muted-foreground">{customer.phone}</span>
                 </button>
               ))}
+              {matchError ? <p className="text-sm text-destructive">{matchError}</p> : null}
               <Button type="button" className="h-11 w-full rounded-[10px] bg-[#6e3b3f] text-[#fffaf5] hover:bg-[#6e3b3f]/90" onClick={() => setCustomerOpen(true)}>
                 新顾客
               </Button>
@@ -438,7 +476,7 @@ export function CheckoutScreen() {
       <BigButton disabled={saving || missing.length > 0} onClick={() => void charge()}>
         {saving ? "正在收下…" : `收下 ${formatRM(total)}`}
       </BigButton>
-      <CustomerDialog open={customerOpen} onOpenChange={setCustomerOpen} onSaved={(customer) => { setLoose(false); setAppointmentId(""); setLoadedAppointment(""); setLines([]); setCustomerId(customer.id); void customersQuery.reload(); }} />
+      <CustomerDialog open={customerOpen} onOpenChange={setCustomerOpen} onSaved={(customer) => { setPicked(customer); setLoose(false); setAppointmentId(""); setLoadedAppointment(""); setLines([]); setCustomerId(customer.id); }} />
     </div>
   );
 }

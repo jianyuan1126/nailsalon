@@ -1,11 +1,18 @@
-import { insertCustomer, listCustomers } from "@/lib/data";
+import { decodeCustomerCursor, insertCustomer, listCustomers } from "@/lib/data";
 import { isResponse, json, readJson, route } from "@/lib/guard";
 import { cleanBirthdayOptional, cleanName, cleanPhone, cleanText, isRecord } from "@/lib/validate";
 
 export const GET = route(async (request, viewer) => {
-  const query = new URL(request.url).searchParams.get("q")?.trim() ?? "";
+  const params = new URL(request.url).searchParams;
+  const query = params.get("q")?.trim() ?? "";
   if (query.length > 40) return json({ error: "搜索太长了" }, 400);
-  return json({ customers: await listCustomers(viewer.stage, query) });
+  const limitRaw = params.get("limit");
+  const limit = limitRaw == null || limitRaw === "" ? 40 : Number(limitRaw);
+  if (!Number.isInteger(limit) || limit < 1 || limit > 50) return json({ error: "一次不能看这么多" }, 400);
+  const cursorRaw = params.get("cursor");
+  const cursor = cursorRaw ? decodeCustomerCursor(cursorRaw) : null;
+  if (cursorRaw && !cursor) return json({ error: "名册翻页失败，请再试一次" }, 400);
+  return json(await listCustomers(viewer.stage, query, { cursor, limit }));
 });
 
 export const POST = route(async (request, viewer) => {

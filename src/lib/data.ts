@@ -35,20 +35,52 @@ function mapCustomer(row: Record<string, unknown>): Customer {
 
 const customerColumns = `id, name, phone, birth_month, birth_day, notes, created_at`;
 
-export async function listCustomers(stage: Stage, query: string): Promise<Customer[]> {
-  const rows =
-    query === ""
-      ? await sql(
-          `select ${customerColumns} from customers where stage = $1 order by name asc limit 500`,
-          [stage],
-        )
-      : await sql(
-          `select ${customerColumns} from customers
-           where stage = $1 and (name ilike $2 escape '\\' or phone ilike $2 escape '\\')
-           order by name asc limit 500`,
-          [stage, `%${query.replace(/[\\%_]/g, "\\$&")}%`],
-        );
-  return rows.map(mapCustomer);
+export type CustomerCursor = { name: string; id: string };
+
+export function decodeCustomerCursor(value: string): CustomerCursor | null {
+  try {
+    const parsed = JSON.parse(Buffer.from(value, "base64url").toString("utf8")) as { n?: unknown; id?: unknown };
+    if (typeof parsed.n !== "string" || typeof parsed.id !== "string") return null;
+    if (parsed.n.length < 1 || parsed.n.length > 80 || parsed.id.length < 1 || parsed.id.length > 80) return null;
+    return { name: parsed.n, id: parsed.id };
+  } catch {
+    return null;
+  }
+}
+
+function encodeCustomerCursor(customer: Customer): string {
+  return Buffer.from(JSON.stringify({ n: customer.name.toLowerCase(), id: customer.id }), "utf8").toString("base64url");
+}
+
+export async function listCustomers(
+  stage: Stage,
+  query: string,
+  options: { cursor: CustomerCursor | null; limit: number },
+): Promise<{ customers: Customer[]; nextCursor: string | null }> {
+  const params: unknown[] = [stage];
+  const where = ["stage = $1"];
+  if (query !== "") {
+    params.push(`%${query.replace(/[\\%_]/g, "\\$&")}%`);
+    where.push(`(name ilike $${params.length} escape '\\' or phone ilike $${params.length} escape '\\')`);
+  }
+  if (options.cursor) {
+    params.push(options.cursor.name, options.cursor.id);
+    const idParam = params.length;
+    const nameParam = idParam - 1;
+    where.push(`(lower(name) > $${nameParam} or (lower(name) = $${nameParam} and id > $${idParam}))`);
+  }
+  params.push(options.limit + 1);
+  const rows = await sql(
+    `select ${customerColumns} from customers
+     where ${where.join(" and ")}
+     order by lower(name) asc, id asc
+     limit $${params.length}`,
+    params,
+  );
+  const hasMore = rows.length > options.limit;
+  const customers = (hasMore ? rows.slice(0, options.limit) : rows).map(mapCustomer);
+  const last = customers[customers.length - 1];
+  return { customers, nextCursor: hasMore && last ? encodeCustomerCursor(last) : null };
 }
 
 export async function findDuplicatePhone(stage: Stage, phone: string, exceptId?: string): Promise<boolean> {
