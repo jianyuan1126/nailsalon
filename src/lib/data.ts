@@ -67,7 +67,7 @@ export async function findDuplicatePhone(stage: Stage, phone: string, exceptId?:
 
 export async function insertCustomer(
   stage: Stage,
-  input: { name: string; phone: string; birthMonth: number; birthDay: number; notes: string },
+  input: { name: string; phone: string; birthMonth: number | null; birthDay: number | null; notes: string },
 ): Promise<{ customer: Customer } | { error: string }> {
   if (await findDuplicatePhone(stage, input.phone)) return { error: "这个手机号已经登记过" };
   const rows = await sql(
@@ -87,7 +87,7 @@ export async function getCustomer(stage: Stage, id: string): Promise<Customer | 
 export async function updateCustomer(
   stage: Stage,
   id: string,
-  input: { name: string; phone: string; birthMonth: number; birthDay: number; notes: string },
+  input: { name: string; phone: string; birthMonth: number | null; birthDay: number | null; notes: string },
 ): Promise<{ customer: Customer } | { error: string } | null> {
   if (await findDuplicatePhone(stage, input.phone, id)) return { error: "这个手机号已经登记过" };
   const rows = await sql(

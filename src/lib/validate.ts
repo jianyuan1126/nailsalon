@@ -45,6 +45,18 @@ export function cleanBirthday(month: unknown, day: unknown): { month: number; da
   return { month: birthMonth, day: birthDay };
 }
 
+function isBirthdayBlank(value: unknown): boolean {
+  return value == null || value === "";
+}
+
+export function cleanBirthdayOptional(
+  month: unknown,
+  day: unknown,
+): { month: number | null; day: number | null } | null {
+  if (isBirthdayBlank(month) && isBirthdayBlank(day)) return { month: null, day: null };
+  return cleanBirthday(month, day);
+}
+
 export function cleanText(value: unknown, max: number): string | null {
   if (value == null || value === "") return "";
   if (typeof value !== "string") return null;

@@ -3,7 +3,7 @@ import { listAppointments } from "@/lib/bookings";
 import { deleteCustomer, getCustomer, listCustomerPayments, updateCustomer } from "@/lib/data";
 import { isResponse, json, readJson, routeWithId } from "@/lib/guard";
 import { listPhotos } from "@/lib/photos";
-import { cleanBirthday, cleanName, cleanPhone, cleanText, isRecord } from "@/lib/validate";
+import { cleanBirthdayOptional, cleanName, cleanPhone, cleanText, isRecord } from "@/lib/validate";
 
 export const GET = routeWithId(async (_request, viewer, id) => {
   const customer = await getCustomer(viewer.stage, id);
@@ -23,11 +23,11 @@ export const PATCH = routeWithId(async (request, viewer, id) => {
   if (!isRecord(body)) return json({ error: "没看懂提交的内容" }, 400);
   const name = cleanName(body.name);
   const phone = cleanPhone(body.phone);
-  const birthday = cleanBirthday(body.birthMonth, body.birthDay);
+  const birthday = cleanBirthdayOptional(body.birthMonth, body.birthDay);
   const notes = cleanText(body.notes, 500);
   if (!name) return json({ error: "请填写顾客名字" }, 400);
   if (!phone) return json({ error: "请填写手机号" }, 400);
-  if (!birthday) return json({ error: "请选择生日的月和日" }, 400);
+  if (!birthday) return json({ error: "生日可以不填；要填请把月和日都选上" }, 400);
   if (notes === null) return json({ error: "备注太长了" }, 400);
   const result = await updateCustomer(viewer.stage, id, {
     name,

@@ -51,7 +51,7 @@ export function CustomerDialog({
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
           <DialogTitle>{customer ? "改顾客资料" : "新顾客"}</DialogTitle>
-          <DialogDescription>名字、手机号、生日。生日前一个月会在今天这一页提醒你。</DialogDescription>
+          <DialogDescription>名字和手机号。生日可以不填；填了的话，生日前一个月会提醒你。</DialogDescription>
         </DialogHeader>
         {open ? (
           <CustomerForm
@@ -94,12 +94,19 @@ function CustomerForm({
   async function save() {
     setSaving(true);
     setError(null);
+    const monthBlank = draft.birthMonth === "";
+    const dayBlank = draft.birthDay === "";
+    if (monthBlank !== dayBlank) {
+      setError("生日可以不填；要填请把月和日都选上");
+      setSaving(false);
+      return;
+    }
     try {
       const payload = {
         name: draft.name,
         phone: draft.phone,
-        birthMonth: Number(draft.birthMonth),
-        birthDay: Number(draft.birthDay),
+        birthMonth: monthBlank ? null : Number(draft.birthMonth),
+        birthDay: dayBlank ? null : Number(draft.birthDay),
         notes: draft.notes,
       };
       const result = customer
@@ -148,12 +155,11 @@ function CustomerForm({
             />
           </Field>
           <div className="grid grid-cols-2 gap-3">
-            <Field label="生日 · 月" htmlFor="birth-month">
+            <Field label="生日 · 月" htmlFor="birth-month" hint="可不填">
               <select
                 id="birth-month"
                 className={selectClass}
                 value={draft.birthMonth}
-                required
                 onChange={(event) => {
                   const nextMonth = event.target.value;
                   const nextMax = nextMonth ? daysInMonth(Number(nextMonth)) : 31;
@@ -172,12 +178,11 @@ function CustomerForm({
                 ))}
               </select>
             </Field>
-            <Field label="生日 · 日" htmlFor="birth-day">
+            <Field label="生日 · 日" htmlFor="birth-day" hint="可不填">
               <select
                 id="birth-day"
                 className={selectClass}
                 value={draft.birthDay}
-                required
                 onChange={(event) => setDraft({ ...draft, birthDay: event.target.value })}
               >
                 <option value="">选择</option>
