@@ -46,13 +46,12 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
           @keyframes paid-pop { 0% { opacity: 0; transform: scale(0.55); } 65% { opacity: 1; transform: scale(1.08); } 100% { opacity: 1; transform: scale(1); } }
           @keyframes paid-rise { from { opacity: 0; transform: translateY(14px); } to { opacity: 1; transform: none; } }
           @keyframes paid-amount { from { opacity: 0; transform: scale(0.92); } to { opacity: 1; transform: scale(1); } }
-          @keyframes paid-spark { 0% { opacity: 0; transform: translate(0, 0) scale(0.3); } 25% { opacity: 1; } 100% { opacity: 0; transform: translate(var(--x), var(--y)) scale(1); } }
+          @keyframes paid-spark { 0% { opacity: 0; transform: translate(0, 0) scale(0.2); } 18% { opacity: 1; } 100% { opacity: 0; transform: translate(var(--x), var(--y)) scale(0.7); } }
           .page-enter { animation: page-enter 0.38s ease both; }
           .paid-pop { animation: paid-pop 0.55s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
           .paid-rise { animation: paid-rise 0.5s ease 0.12s both; }
           .paid-amount { animation: paid-amount 0.45s ease 0.2s both; transform-origin: left center; }
-          .paid-spark { position: absolute; top: 1.6rem; left: 50%; width: 0.55rem; height: 0.55rem; margin-left: -0.275rem; border-radius: 999px; background: #b76e79; animation: paid-spark 0.8s ease-out both; }
-          .paid-spark-late { animation-delay: 0.08s; }
+          .paid-spark { position: absolute; top: 2rem; left: 50%; width: 0.45rem; height: 0.45rem; margin: -0.225rem 0 0 -0.225rem; border-radius: 999px; background: #b76e79; animation: paid-spark 1.15s ease-out both; pointer-events: none; }
           @media (prefers-reduced-motion: reduce) {
             .page-enter, .paid-pop, .paid-rise, .paid-amount, .paid-spark { animation: none; }
           }

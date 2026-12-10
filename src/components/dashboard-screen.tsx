@@ -1,11 +1,15 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { formatDay, formatStamp, formatTime, greeting } from "@/lib/format";
 import { formatRM } from "@/lib/money";
+import { isAdmin } from "@/lib/access";
 import { STATUS_LABEL } from "@/lib/labels";
 import type { Appointment, BirthdayNotice, Payment, Technician, Totals } from "@/lib/types";
 import { useQuery } from "@/components/gate";
+import { ProfileMark } from "@/components/profile-mark";
+import { SwipeEdit } from "@/components/swipe-edit";
 import { EmptyState, ErrorBlock, LoadingBlock, Panel } from "@/components/widgets";
 
 type Dashboard = {
@@ -24,29 +28,48 @@ type Dashboard = {
 };
 
 export function DashboardScreen() {
+  const router = useRouter();
+  const session = useQuery<{ role: string }>("/api/session");
   const { data, error, loading, reload } = useQuery<Dashboard>("/api/dashboard");
   if (loading && !data) return <LoadingBlock />;
   if (error || !data) return <ErrorBlock message={error ?? "没有读到今天"} onRetry={() => void reload()} />;
+
+  const admin = session.data ? isAdmin(session.data.role) : false;
 
   const todayTotal = data.todayTotals.cash + data.todayTotals.tng;
   const monthTotal = data.monthTotals.cash + data.monthTotals.tng;
 
   return (
     <div className="grid gap-5">
-      <header>
-        <p className="text-sm text-muted-foreground">{greeting()}</p>
-        <h1 className="mt-1 font-heading text-4xl tracking-tight">{formatDay(data.today)}</h1>
+      <header className="flex items-center gap-3">
+        <ProfileMark className="hidden size-14 md:block" />
+        <div>
+          <p className="text-sm text-muted-foreground">{greeting()}</p>
+          <h1 className="mt-1 font-heading text-4xl tracking-tight">{formatDay(data.today)}</h1>
+        </div>
       </header>
 
       <section className="rounded-[1.75rem] bg-primary px-5 py-5 text-primary-foreground shadow-[0_18px_40px_rgba(183,110,121,0.28)]">
-        <p className="text-sm text-primary-foreground/80">{data.ownSales ? "你今天收了" : "今天收了"}</p>
-        <p className="mt-2 font-display text-5xl leading-none tracking-tight">{formatRM(todayTotal)}</p>
-        <div className="mt-4 flex flex-wrap gap-x-4 gap-y-1 text-sm">
-          <span>现金 {formatRM(data.todayTotals.cash)}</span>
-          <span>TnG {formatRM(data.todayTotals.tng)}</span>
-          <span>{data.todayTotals.count} 笔</span>
+        <p className="text-center text-sm text-primary-foreground/80">{data.ownSales ? "你今天收了" : "今天收了"}</p>
+        <p className="mt-2 text-center font-display text-5xl leading-none tracking-tight">{formatRM(todayTotal)}</p>
+        <div className="mt-4 grid grid-cols-2 gap-3">
+          <div className="flex min-h-24 flex-col items-center justify-center gap-2 rounded-2xl bg-primary-foreground/15 px-3.5 py-3 text-center">
+            <p className="text-sm text-primary-foreground/80">现金</p>
+            <p className="font-display text-2xl leading-none tracking-tight">{formatRM(data.todayTotals.cash)}</p>
+          </div>
+          <div className="flex min-h-24 flex-col items-center justify-center gap-2 rounded-2xl bg-primary-foreground/15 px-3.5 py-3 text-center">
+            <p className="flex items-center justify-center gap-1.5 text-sm text-primary-foreground/80">
+              <span className="relative size-5 shrink-0 overflow-hidden rounded-[5px]">
+                <img src="/tng-ewallet.png" alt="" className="absolute max-w-none" style={{ width: "215%", height: "auto", left: "-55%", top: "-24%" }} />
+              </span>
+              TnG
+            </p>
+            <p className="font-display text-2xl leading-none tracking-tight">{formatRM(data.todayTotals.tng)}</p>
+          </div>
         </div>
-        <p className="mt-3 text-sm text-primary-foreground/80">{data.ownSales ? "你本月已收" : "本月已收"} {formatRM(monthTotal)}</p>
+        <p className="mt-3 text-sm text-primary-foreground/80">
+          {data.todayTotals.count} 笔 · {data.ownSales ? "你本月已收" : "本月已收"} {formatRM(monthTotal)}
+        </p>
       </section>
 
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
@@ -90,28 +113,36 @@ export function DashboardScreen() {
           data.appointments
             .slice()
             .sort((a, b) => a.startsAt.localeCompare(b.startsAt))
-            .map((appointment) => (
-            <Panel key={appointment.id} className="flex items-start justify-between gap-3">
-              <div>
-                <p className="font-display text-2xl leading-none">
-                  {formatTime(appointment.startsAt)}–{formatTime(appointment.endsAt)}
-                </p>
-                <p className="mt-2 font-medium">{appointment.customerName}</p>
-                <p className="text-sm text-muted-foreground">
-                  {appointment.technicianName} · {STATUS_LABEL[appointment.status]}
-                  {appointment.note ? ` · ${appointment.note}` : ""}
-                </p>
-              </div>
-              {appointment.status === "pending" || appointment.status === "confirmed" ? (
-                <Link
-                  href={`/checkout?customer=${appointment.customerId}&tech=${appointment.technicianId}&appointment=${appointment.id}`}
-                  className="shrink-0 rounded-full bg-primary px-3 py-2 text-sm text-primary-foreground"
-                >
-                  收银
-                </Link>
-              ) : null}
-            </Panel>
-          ))
+            .map((appointment) => {
+              const open = appointment.status === "pending" || appointment.status === "confirmed";
+              const face = (
+                <Panel className={`flex items-start justify-between gap-3 p-0 ${appointment.status === "completed" ? "bg-secondary" : ""}`}>
+                  {open ? (
+                    <Link href={`/book?appointment=${appointment.id}`} className="min-w-0 flex-1 p-4">
+                      <AppointmentSummary appointment={appointment} />
+                    </Link>
+                  ) : (
+                    <div className="min-w-0 flex-1 p-4">
+                      <AppointmentSummary appointment={appointment} />
+                    </div>
+                  )}
+                  {open ? (
+                    <Link
+                      href={`/checkout?customer=${appointment.customerId}&tech=${appointment.technicianId}&appointment=${appointment.id}`}
+                      className="mr-4 mt-4 shrink-0 rounded-full bg-primary px-3 py-2 text-sm text-primary-foreground"
+                    >
+                      收银
+                    </Link>
+                  ) : null}
+                </Panel>
+              );
+              if (appointment.status !== "completed" || !admin) return <div key={appointment.id}>{face}</div>;
+              return (
+                <SwipeEdit key={appointment.id} onEdit={() => router.push(`/book?appointment=${appointment.id}`)}>
+                  {face}
+                </SwipeEdit>
+              );
+            })
         )}
       </section>
 
@@ -124,13 +155,15 @@ export function DashboardScreen() {
             .slice()
             .sort((a, b) => a.startsAt.localeCompare(b.startsAt))
             .map((appointment) => (
-            <Panel key={appointment.id}>
-              <p className="font-medium">
-                {formatStamp(appointment.startsAt)}–{formatTime(appointment.endsAt)} · {appointment.customerName}
-              </p>
-              <p className="text-sm text-muted-foreground">
-                {appointment.technicianName} · {STATUS_LABEL[appointment.status]}
-              </p>
+            <Panel key={appointment.id} className="p-0">
+              <Link href={`/book?appointment=${appointment.id}`} className="block p-4">
+                <p className="font-medium">
+                  {formatStamp(appointment.startsAt)}–{formatTime(appointment.endsAt)} · {appointment.customerName}
+                </p>
+                <p className="text-sm text-muted-foreground">
+                  {appointment.technicianName} · {STATUS_LABEL[appointment.status]}
+                </p>
+              </Link>
             </Panel>
           ))
         )}
@@ -147,14 +180,16 @@ export function DashboardScreen() {
           <p className="text-sm text-muted-foreground">还没有收款。</p>
         ) : (
           data.recentPayments.map((payment) => (
-            <Panel key={payment.id} className="flex items-center justify-between gap-3">
-              <div>
-                <p className="font-medium">{payment.customerName}</p>
-                <p className="text-sm text-muted-foreground">
-                  {formatStamp(payment.paidAt)} · {payment.items.length > 0 ? payment.items.map((item) => item.technicianName ? `${item.label} ${item.technicianName}` : item.label).join("、") : payment.technicianName} · {payment.method === "cash" ? "现金" : "TnG"}
-                </p>
-              </div>
-              <span className="font-display text-xl">{formatRM(payment.totalCents)}</span>
+            <Panel key={payment.id} className="p-0">
+              <Link href={`/customers/${payment.customerId}?payment=${payment.id}`} className="flex items-center justify-between gap-3 p-4">
+                <div>
+                  <p className="font-medium">{payment.customerName}</p>
+                  <p className="text-sm text-muted-foreground">
+                    {formatStamp(payment.paidAt)} · {payment.items.length > 0 ? payment.items.map((item) => item.technicianName ? `${item.label} ${item.technicianName}` : item.label).join("、") : payment.technicianName} · {payment.method === "cash" ? "现金" : "TnG"}
+                  </p>
+                </div>
+                <span className="font-display text-xl">{formatRM(payment.totalCents)}</span>
+              </Link>
             </Panel>
           ))
         )}
@@ -163,6 +198,21 @@ export function DashboardScreen() {
         在店：{data.technicians.filter((person) => person.active).map((person) => person.name).join("、") || "还没有"}。
       </p>
     </div>
+  );
+}
+
+function AppointmentSummary({ appointment }: { appointment: Appointment }) {
+  return (
+    <>
+      <p className="font-display text-2xl leading-none">
+        {formatTime(appointment.startsAt)}–{formatTime(appointment.endsAt)}
+      </p>
+      <p className="mt-2 font-medium">{appointment.customerName}</p>
+      <p className="text-sm text-muted-foreground">
+        {appointment.technicianName} · {STATUS_LABEL[appointment.status]}
+        {appointment.note ? ` · ${appointment.note}` : ""}
+      </p>
+    </>
   );
 }
 

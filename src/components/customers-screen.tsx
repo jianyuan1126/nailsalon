@@ -269,7 +269,7 @@ function SwipeCustomerRow({
       </button>
       <Link
         href={`/customers/${customer.id}`}
-        className={`relative z-10 flex items-center justify-between gap-3 bg-card px-4 py-3 ring-1 ring-foreground/5 touch-pan-y ${dragging ? "" : "transition-transform duration-200 ease-out"}`}
+        className={`relative z-10 flex flex-col items-center gap-0.5 bg-card px-4 py-3 text-center ring-1 ring-foreground/5 touch-pan-y ${dragging ? "" : "transition-transform duration-200 ease-out"}`}
         style={{ transform: `translateX(${offset}px)` }}
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
@@ -287,13 +287,13 @@ function SwipeCustomerRow({
           }
         }}
       >
-        <span className="min-w-0">
-          <span className="block truncate font-medium">{customer.name}</span>
-          <span className="text-sm text-muted-foreground">{customer.phone}</span>
-        </span>
-        <span className={`shrink-0 text-right text-sm ${soon ? "text-primary" : "text-muted-foreground"}`}>
-          {soon ? (days === 0 ? "今天生日" : `还有 ${days} 天`) : customer.birthMonth && customer.birthDay ? formatMonthDay(customer.birthMonth, customer.birthDay) : ""}
-        </span>
+        <span className="block font-medium">{customer.name}</span>
+        <span className="text-sm text-muted-foreground">{customer.phone}</span>
+        {soon || (customer.birthMonth && customer.birthDay) ? (
+          <span className={`text-sm ${soon ? "text-primary" : "text-muted-foreground"}`}>
+            {soon ? (days === 0 ? "今天生日" : `还有 ${days} 天`) : formatMonthDay(customer.birthMonth ?? 1, customer.birthDay ?? 1)}
+          </span>
+        ) : null}
       </Link>
     </li>
   );

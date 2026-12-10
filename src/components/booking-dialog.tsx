@@ -4,8 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { api } from "@/lib/api-client";
 import { customerPagePath } from "@/lib/customer-page";
 import { isAdmin } from "@/lib/access";
-import { appointmentMinutes } from "@/lib/schedule";
-import { clockMinutes, formatTime, minutesToClock, zonedClock, zonedDate } from "@/lib/format";
+import { formatTime, zonedClock, zonedDate } from "@/lib/format";
 import { formatRM, parseRinggit } from "@/lib/money";
 import { LABEL_COLORS, type LabelColor, type ShopLabel } from "@/lib/label-colors";
 import { STATUS_LABEL } from "@/lib/labels";
@@ -134,9 +133,6 @@ function BookingForm({
     };
   }, [query, walkIn, customerId]);
   const chosen = services.filter((service) => picked.includes(service.id));
-  const minutes = appointmentMinutes(chosen.map((service) => service.durationMinutes));
-  const startMinutes = clockMinutes(start);
-  const endLabel = startMinutes == null ? "" : minutesToClock(startMinutes + minutes);
   function amountFor(service: CatalogService): number {
     if (service.manualPrice) return parseRinggit(prices[service.id] ?? "") ?? 0;
     if (admin && prices[service.id]) return parseRinggit(prices[service.id]) ?? service.priceCents ?? 0;
@@ -320,10 +316,7 @@ function BookingForm({
                 <span className="shrink-0 tabular-nums">{formatRM(amountFor(service))}</span>
               </div>
             ))}
-            <p className="mt-1 border-t border-foreground/10 pt-2 text-sm text-muted-foreground">
-              大约 {minutes} 分钟{endLabel ? `，到 ${endLabel}` : ""}
-            </p>
-            <div className="flex items-baseline justify-between">
+            <div className="mt-1 flex items-baseline justify-between border-t border-foreground/10 pt-2">
               <span className="font-medium">Total</span>
               <span className="font-display text-lg tabular-nums">{formatRM(total)}</span>
             </div>

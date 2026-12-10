@@ -1,7 +1,7 @@
 "use client";
 
 import { startTransition, useEffect, useState } from "react";
-import { api } from "@/lib/api-client";
+import { api, apiForm } from "@/lib/api-client";
 import { formatRate } from "@/lib/commission";
 import { isAdmin } from "@/lib/access";
 import { formatStamp } from "@/lib/format";
@@ -9,7 +9,14 @@ import type { AuditEntry } from "@/lib/types";
 import { useQuery } from "@/components/gate";
 import { BigButton, ErrorBlock, Field, LoadingBlock, PageHeading, selectClass, TextInput } from "@/components/widgets";
 
-type Account = { username: string; displayName: string; role: string; technicianId: string | null };
+type Account = {
+  username: string;
+  displayName: string;
+  role: string;
+  technicianId: string | null;
+  hasAvatar: boolean;
+  avatarAt: string | null;
+};
 
 export function SettingsScreen() {
   const { data, error, loading, reload } = useQuery<Account>("/api/session");
@@ -48,6 +55,7 @@ export function SettingsScreen() {
   return (
     <div className="grid gap-5">
       <PageHeading title="设置" />
+      <ProfilePhoto account={data} onChanged={() => void reload()} />
       <p className="text-sm leading-6 text-muted-foreground">
         现在是 {data.displayName}（{role}）。改密码要填现用密码，新密码输入两次。
       </p>
@@ -98,6 +106,88 @@ export function SettingsScreen() {
       {isAdmin(data.role) ? <CommissionEditor /> : null}
       {isAdmin(data.role) ? <AuditList /> : null}
     </div>
+  );
+}
+
+function ProfilePhoto({ account, onChanged }: { account: Account; onChanged: () => void }) {
+  const [preview, setPreview] = useState<string | null>(null);
+  const [cleared, setCleared] = useState(false);
+  const [message, setMessage] = useState<string | null>(null);
+  const [saved, setSaved] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const remote = !cleared && account.hasAvatar && account.avatarAt ? `/api/profile/avatar?v=${encodeURIComponent(account.avatarAt)}` : null;
+  const src = preview ?? remote ?? "/kitro-logo.jpg";
+
+  async function upload(file: File | undefined) {
+    if (!file) return;
+    setBusy(true);
+    setMessage(null);
+    setSaved(false);
+    const body = new FormData();
+    body.set("file", file);
+    try {
+      await apiForm("/api/profile", body);
+      if (preview) URL.revokeObjectURL(preview);
+      setCleared(false);
+      setPreview(URL.createObjectURL(file));
+      setSaved(true);
+      onChanged();
+    } catch (err) {
+      setMessage(err instanceof Error ? err.message : "没有上传");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function reset() {
+    setBusy(true);
+    setMessage(null);
+    setSaved(false);
+    try {
+      await api("/api/profile", { method: "DELETE" });
+      if (preview) URL.revokeObjectURL(preview);
+      setPreview(null);
+      setCleared(true);
+      setSaved(true);
+      onChanged();
+    } catch (err) {
+      setMessage(err instanceof Error ? err.message : "没有改回店标");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <section className="grid gap-3 rounded-[1.75rem] bg-card p-5 shadow-sm ring-1 ring-foreground/5">
+      <h2 className="font-heading text-2xl">头像</h2>
+      <p className="text-sm leading-6 text-muted-foreground">今日页左上角。没上传时用店标。</p>
+      <div className="flex items-center gap-4">
+        <img src={src} alt={account.hasAvatar || preview ? "头像" : "Kitro Nail Salon"} className="h-20 w-20 rounded-full object-cover ring-1 ring-foreground/10" />
+        <div className="grid gap-2">
+          <label className="inline-flex h-11 cursor-pointer items-center justify-center rounded-full bg-primary px-4 text-sm text-primary-foreground">
+            {busy ? "正在保存…" : "上传头像"}
+            <input
+              className="sr-only"
+              type="file"
+              accept="image/jpeg,image/png,image/webp,image/gif"
+              disabled={busy}
+              onChange={(event) => {
+                const file = event.target.files?.[0];
+                event.target.value = "";
+                void upload(file);
+              }}
+            />
+          </label>
+          {!cleared && (account.hasAvatar || preview) ? (
+            <button type="button" className="text-left text-sm text-muted-foreground underline" disabled={busy} onClick={() => void reset()}>
+              改回店标
+            </button>
+          ) : null}
+        </div>
+      </div>
+      {saved ? <p className="text-sm">已保存。回到今日就能看见。</p> : null}
+      {message ? <p className="text-sm text-destructive">{message}</p> : null}
+    </section>
   );
 }
 
@@ -228,7 +318,7 @@ function CommissionEditor() {
     <section className="grid gap-3">
       <h2 className="font-heading text-2xl">提成</h2>
       <p className="text-sm leading-6 text-muted-foreground">
-        按美甲师这段营业额整笔计算。做到 RM6000，就整笔按 15%，不是先拿 12% 再算超出的部分。超过最后一档，仍按最后一档算。
+        只算员工，管理员不计。按员工这段营业额整笔计算。做到 RM6000，就整笔按 15%，不是先拿 12% 再算超出的部分。超过最后一档，仍按最后一档算。
       </p>
       <div className="grid gap-3">
         {rows.map((row, index) => {
@@ -304,15 +394,33 @@ function AuditList() {
   if (query.loading && !query.data) return <p className="text-sm text-muted-foreground">正在读取操作记录…</p>;
   if (query.error || !query.data) return null;
   return (
-    <section className="grid gap-2">
+    <section className="grid gap-3">
       <h2 className="font-heading text-2xl">操作记录</h2>
       {query.data.entries.length === 0 ? <p className="text-sm text-muted-foreground">还没有记录。</p> : null}
-      {query.data.entries.map((entry) => (
-        <p key={entry.id} className="text-sm text-muted-foreground">
-          {formatStamp(entry.createdAt)} · {entry.actorName || "店里"} · {entry.action}
-          {entry.detail ? ` · ${entry.detail}` : ""}
-        </p>
-      ))}
+      {query.data.entries.length > 0 ? (
+        <div className="overflow-x-auto rounded-[1.5rem] bg-white ring-1 ring-foreground/5">
+          <table className="w-full min-w-[36rem] border-collapse text-left text-sm">
+            <thead>
+              <tr className="border-b border-foreground/10 text-muted-foreground">
+                <th className="px-4 py-3 font-medium">时间</th>
+                <th className="px-4 py-3 font-medium">谁</th>
+                <th className="px-4 py-3 font-medium">做了什么</th>
+                <th className="px-4 py-3 font-medium">详情</th>
+              </tr>
+            </thead>
+            <tbody>
+              {query.data.entries.map((entry) => (
+                <tr key={entry.id} className="border-b border-foreground/5 last:border-0">
+                  <td className="whitespace-nowrap px-4 py-3 align-top">{formatStamp(entry.createdAt)}</td>
+                  <td className="whitespace-nowrap px-4 py-3 align-top">{entry.actorName || "店里"}</td>
+                  <td className="whitespace-nowrap px-4 py-3 align-top">{entry.action}</td>
+                  <td className="px-4 py-3 align-top">{entry.detail}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      ) : null}
     </section>
   );
 }

@@ -324,6 +324,7 @@ export async function updateAppointment(
   return withTransaction(async (query) => {
     const current = await loadAppointment(query, stage, id);
     if (!current) return null;
+    if (current.status === "completed" && !patch.allowOverride) return { error: "已经完成的预约不能改" };
     const technicianId = patch.technicianId ?? current.technicianId;
     await query(`select id from technicians where id = $1 and stage = $2 for update`, [technicianId, stage]);
     const technician = await query(

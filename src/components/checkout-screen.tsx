@@ -248,10 +248,13 @@ export function CheckoutScreen() {
     return (
       <div className="paid-screen grid gap-5">
         <div className="relative grid justify-items-center gap-3 py-2">
-          <span className="paid-spark" style={{ "--x": "-34px", "--y": "-22px" } as React.CSSProperties} />
-          <span className="paid-spark paid-spark-late" style={{ "--x": "32px", "--y": "-26px" } as React.CSSProperties} />
-          <span className="paid-spark" style={{ "--x": "-18px", "--y": "18px", background: "#d3922a" } as React.CSSProperties} />
-          <span className="paid-spark paid-spark-late" style={{ "--x": "22px", "--y": "16px", background: "#3d7ec4" } as React.CSSProperties} />
+          {FIREWORKS.map((spark) => (
+            <span
+              key={`${spark.x}-${spark.y}-${spark.delay}`}
+              className="paid-spark"
+              style={{ "--x": spark.x, "--y": spark.y, background: spark.color, animationDelay: spark.delay } as React.CSSProperties}
+            />
+          ))}
           <span className="paid-pop grid size-16 place-items-center rounded-full bg-primary text-primary-foreground shadow-lg">
             <Check className="size-8" />
           </span>
@@ -259,20 +262,24 @@ export function CheckoutScreen() {
         </div>
         <Panel className="paid-rise">
           <p className="text-sm text-muted-foreground">
-            {formatStamp(receipt.paidAt)} · {receipt.customerName} · {receipt.technicianName} · {receipt.method === "cash" ? "CASH" : "TNG"}
+            {formatStamp(receipt.paidAt)} · {receipt.customerName} · {receipt.method === "cash" ? "CASH" : "TNG"}
           </p>
           <Money cents={receipt.totalCents} className="paid-amount mt-2 block text-5xl" />
-          <ul className="mt-4 grid gap-1 text-sm">
-            {receipt.items.map((item, index) => (
-              <li key={`${item.key}-${index}`} className="flex justify-between gap-3">
-                <span>
-                  {item.label}
-                  {item.technicianName ? ` · ${item.technicianName}` : ""}
-                </span>
-                <span>{formatRM(item.amountCents)}</span>
-              </li>
+          <div className="mt-4 grid gap-3 text-sm">
+            {groupByArtist(receipt.items).map((group) => (
+              <div key={group.name}>
+                <p className="font-medium">{group.name}</p>
+                <ul className="mt-1 grid gap-1">
+                  {group.items.map((item, index) => (
+                    <li key={`${item.key}-${index}`} className="flex justify-between gap-3">
+                      <span>{item.label}</span>
+                      <span>{formatRM(item.amountCents)}</span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
             ))}
-          </ul>
+          </div>
           <p className="mt-3 text-sm text-muted-foreground">
             项目 {formatRM(receipt.subtotalCents)} · 附加 {formatRM(receipt.chargesCents)}
           </p>
@@ -336,12 +343,12 @@ export function CheckoutScreen() {
         ) : null}
         {selectedCustomer ? (
           <Field label="预约">
-            <div className="flex flex-wrap gap-2">
-              <Button type="button" variant={appointmentId === "" ? "default" : "outline"} className="rounded-full" onClick={() => { setLoose(true); setAppointmentId(""); setLoadedAppointment(""); }}>
+            <div className="flex min-w-0 flex-col gap-2">
+              <Button type="button" variant={appointmentId === "" ? "default" : "outline"} className="h-auto max-w-full shrink self-start whitespace-normal rounded-full px-3 py-2" onClick={() => { setLoose(true); setAppointmentId(""); setLoadedAppointment(""); }}>
                 不挂预约
               </Button>
               {appointments.map((appointment) => (
-                <Button key={appointment.id} type="button" variant={appointmentId === appointment.id ? "default" : "outline"} className="rounded-full" onClick={() => { setLoose(false); setAppointmentId(appointment.id); }}>
+                <Button key={appointment.id} type="button" variant={appointmentId === appointment.id ? "default" : "outline"} className="h-auto max-w-full shrink whitespace-normal rounded-2xl px-3 py-2 text-left leading-5" onClick={() => { setLoose(false); setAppointmentId(appointment.id); }}>
                   {zonedDate(appointment.startsAt)} {formatTime(appointment.startsAt)} {appointment.technicianName}
                   {appointment.services.length > 0 ? ` · ${appointment.services.map((service) => service.name).join("、")}` : ""}
                 </Button>
@@ -460,13 +467,13 @@ export function CheckoutScreen() {
         </div>
       </Panel>
       <div className="grid grid-cols-2 gap-3">
-        <Button type="button" variant={method === "cash" ? "default" : "outline"} className="h-16 justify-start gap-3 rounded-[1.25rem] px-4 text-base" onClick={() => setMethod("cash")}>
+        <Button type="button" variant={method === "cash" ? "default" : "outline"} className={`h-16 justify-start gap-3 rounded-[1.25rem] px-4 text-base ${method === "cash" ? "bg-primary hover:bg-primary" : "bg-card hover:bg-card"}`} onClick={() => setMethod("cash")}>
           <span className="grid size-9 place-items-center rounded-xl bg-[#1f7a4d] text-white">
             <Banknote className="size-5" />
           </span>
           CASH
         </Button>
-        <Button type="button" variant={method === "tng" ? "default" : "outline"} className="h-16 justify-start gap-3 rounded-[1.25rem] px-4 text-base" onClick={() => setMethod("tng")}>
+        <Button type="button" variant={method === "tng" ? "default" : "outline"} className={`h-16 justify-start gap-3 rounded-[1.25rem] px-4 text-base ${method === "tng" ? "bg-primary hover:bg-primary" : "bg-card hover:bg-card"}`} onClick={() => setMethod("tng")}>
           <TngIcon className="size-9" />
           TNG
         </Button>
@@ -479,6 +486,37 @@ export function CheckoutScreen() {
       <CustomerDialog open={customerOpen} onOpenChange={setCustomerOpen} onSaved={(customer) => { setPicked(customer); setLoose(false); setAppointmentId(""); setLoadedAppointment(""); setLines([]); setCustomerId(customer.id); }} />
     </div>
   );
+}
+
+const FIREWORKS = [
+  { x: "0px", y: "-86px", color: "#e2b15a", delay: "0s" },
+  { x: "48px", y: "-72px", color: "#b76e79", delay: "0.02s" },
+  { x: "78px", y: "-36px", color: "#fffaf5", delay: "0.04s" },
+  { x: "84px", y: "8px", color: "#6aa7d8", delay: "0.06s" },
+  { x: "62px", y: "52px", color: "#e2b15a", delay: "0.08s" },
+  { x: "18px", y: "78px", color: "#b76e79", delay: "0.1s" },
+  { x: "-28px", y: "74px", color: "#fffaf5", delay: "0.05s" },
+  { x: "-66px", y: "46px", color: "#6aa7d8", delay: "0.07s" },
+  { x: "-84px", y: "4px", color: "#e2b15a", delay: "0.03s" },
+  { x: "-74px", y: "-40px", color: "#b76e79", delay: "0.09s" },
+  { x: "-42px", y: "-74px", color: "#6aa7d8", delay: "0.06s" },
+  { x: "22px", y: "-48px", color: "#fffaf5", delay: "0.28s" },
+  { x: "56px", y: "-12px", color: "#e2b15a", delay: "0.32s" },
+  { x: "36px", y: "36px", color: "#b76e79", delay: "0.3s" },
+  { x: "-16px", y: "48px", color: "#6aa7d8", delay: "0.34s" },
+  { x: "-52px", y: "8px", color: "#fffaf5", delay: "0.31s" },
+  { x: "-40px", y: "-36px", color: "#e2b15a", delay: "0.36s" },
+];
+
+function groupByArtist(items: Payment["items"]): { name: string; items: Payment["items"] }[] {
+  const groups: { name: string; items: Payment["items"] }[] = [];
+  for (const item of items) {
+    const name = item.technicianName || "未指定";
+    const found = groups.find((group) => group.name === name);
+    if (found) found.items.push(item);
+    else groups.push({ name, items: [item] });
+  }
+  return groups;
 }
 
 function linesFrom(appointment: Appointment): Line[] {

@@ -16,7 +16,6 @@ export function ServicesScreen() {
   const [name, setName] = useState("");
   const [category, setCategory] = useState("");
   const [price, setPrice] = useState("");
-  const [minutes, setMinutes] = useState("45");
   const [manual, setManual] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -26,12 +25,12 @@ export function ServicesScreen() {
   if (!isAdmin(session.data.role)) {
     return (
       <div className="grid gap-3">
-        <PageHeading title="价目" />
-        <p className="text-sm text-muted-foreground">只有管理员可以改价目。</p>
+        <PageHeading title="项目" />
+        <p className="text-sm text-muted-foreground">只有管理员可以改项目。</p>
       </div>
     );
   }
-  if (catalog.error || !catalog.data) return <ErrorBlock message={catalog.error ?? "没有读到价目"} onRetry={() => void catalog.reload()} />;
+  if (catalog.error || !catalog.data) return <ErrorBlock message={catalog.error ?? "没有读到项目"} onRetry={() => void catalog.reload()} />;
 
   const categories = catalog.data.categories;
 
@@ -51,7 +50,7 @@ export function ServicesScreen() {
         body: JSON.stringify({
           name,
           category: category || categories[0]?.name || "其他",
-          durationMinutes: Number(minutes),
+          durationMinutes: 45,
           manualPrice: manual,
           priceCents,
         }),
@@ -68,8 +67,8 @@ export function ServicesScreen() {
 
   return (
     <div className="grid gap-5">
-      <PageHeading title="价目" />
-      <p className="text-sm leading-6 text-muted-foreground">价格和时长都在这里改。改过之后，以前的收款还是当时的价钱。</p>
+      <PageHeading title="项目" />
+      <p className="text-sm leading-6 text-muted-foreground">价格在这里改。改过之后，以前的收款还是当时的价钱。</p>
       <form className="grid gap-3 rounded-[1.75rem] bg-card p-4 ring-1 ring-foreground/5" onSubmit={(event) => void add(event)}>
         <div className="grid gap-3 sm:grid-cols-2">
           <Field label="新项目" htmlFor="service-name">
@@ -82,9 +81,6 @@ export function ServicesScreen() {
                 <option key={item.id} value={item.name} />
               ))}
             </datalist>
-          </Field>
-          <Field label="时长（分钟）" htmlFor="service-minutes">
-            <TextInput id="service-minutes" inputMode="numeric" value={minutes} onChange={(event) => setMinutes(event.target.value)} required />
           </Field>
           <Field label="价格" htmlFor="service-price" hint={manual ? "到柜台再填" : "令吉"}>
             <TextInput id="service-price" value={price} onChange={(event) => setPrice(event.target.value)} disabled={manual} placeholder="48" />
@@ -121,7 +117,6 @@ function ServiceRow({
   const [name, setName] = useState(service.name);
   const [category, setCategory] = useState(service.categoryName);
   const [price, setPrice] = useState(service.priceCents == null ? "" : String(service.priceCents / 100));
-  const [minutes, setMinutes] = useState(String(service.durationMinutes));
   const [manual, setManual] = useState(service.manualPrice);
   const [message, setMessage] = useState<string | null>(null);
 
@@ -138,7 +133,6 @@ function ServiceRow({
         body: JSON.stringify({
           name,
           category,
-          durationMinutes: Number(minutes),
           manualPrice: manual,
           priceCents,
         }),
@@ -167,7 +161,7 @@ function ServiceRow({
           <div>
             <p className="font-heading text-2xl">{service.name}</p>
             <p className="text-sm text-muted-foreground">
-              {service.categoryName} · {service.durationMinutes} 分钟 · {service.manualPrice ? "自己定价" : formatRM(service.priceCents ?? 0)}
+              {service.categoryName} · {service.manualPrice ? "自己定价" : formatRM(service.priceCents ?? 0)}
               {service.active ? "" : " · 已停用"}
             </p>
           </div>
@@ -196,10 +190,7 @@ function ServiceRow({
       >
         <TextInput value={name} onChange={(event) => setName(event.target.value)} aria-label="项目名字" required />
         <TextInput value={category} list="categories" onChange={(event) => setCategory(event.target.value)} aria-label="分类" required />
-        <div className="grid grid-cols-2 gap-2">
-          <TextInput value={minutes} onChange={(event) => setMinutes(event.target.value)} aria-label="分钟" inputMode="numeric" required />
-          <TextInput value={price} onChange={(event) => setPrice(event.target.value)} aria-label="价格" disabled={manual} />
-        </div>
+        <TextInput value={price} onChange={(event) => setPrice(event.target.value)} aria-label="价格" disabled={manual} />
         <label className="flex items-center gap-2 text-sm">
           <input type="checkbox" checked={manual} onChange={(event) => setManual(event.target.checked)} />
           自己定价

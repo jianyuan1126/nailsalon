@@ -21,6 +21,7 @@ type Detail = {
   appointments: Appointment[];
   revenueCents: number;
   monthCents: number;
+  earnsCommission: boolean;
   monthRateBps: number;
   monthCommissionCents: number;
 };
@@ -51,9 +52,13 @@ export function StaffScreen({ id }: { id: string }) {
         <Panel>
           <p className="text-sm text-muted-foreground">本月</p>
           <p className="font-display text-3xl">{formatRM(detail.data.monthCents)}</p>
-          <p className="mt-1 text-sm text-muted-foreground">
-            提成 {formatRate(detail.data.monthRateBps)} · {formatRM(detail.data.monthCommissionCents)}
-          </p>
+          {detail.data.earnsCommission ? (
+            <p className="mt-1 text-sm text-muted-foreground">
+              提成 {formatRate(detail.data.monthRateBps)} · {formatRM(detail.data.monthCommissionCents)}
+            </p>
+          ) : (
+            <p className="mt-1 text-sm text-muted-foreground">管理员不计提成</p>
+          )}
         </Panel>
         <Panel>
           <p className="text-sm text-muted-foreground">累计</p>

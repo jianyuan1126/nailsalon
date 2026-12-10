@@ -20,7 +20,7 @@ type Report = {
   paymentCount: number;
   completedAppointments: number;
   cancelledAppointments: number;
-  staff: { id: string; name: string; revenueCents: number; payments: number; rateBps: number; commissionCents: number }[];
+  staff: { id: string; name: string; revenueCents: number; payments: number; earnsCommission: boolean; rateBps: number; commissionCents: number }[];
   services: { name: string; count: number; revenueCents: number }[];
   customers: { id: string; name: string; spentCents: number; visits: number }[];
   daily: { date: string; revenueCents: number }[];
@@ -140,43 +140,102 @@ export function ReportsScreen() {
       </div>
       <section className="grid gap-2">
         <h2 className="font-heading text-2xl">每天</h2>
-        {data.daily.length === 0 ? <p className="text-sm text-muted-foreground">这段时间没有收款。</p> : data.daily.map((row) => (
-          <div key={row.date} className="flex justify-between text-sm">
-            <span>{row.date}</span>
-            <span>{formatRM(row.revenueCents)}</span>
+        {data.daily.length === 0 ? <p className="text-sm text-muted-foreground">这段时间没有收款。</p> : (
+          <div className="overflow-hidden rounded-[1.25rem] bg-white ring-1 ring-foreground/10">
+            <table className="w-full border-collapse text-sm">
+              <thead>
+                <tr className="bg-muted/70 text-muted-foreground">
+                  <th className="border border-foreground/10 px-3 py-2 text-left font-medium">日期</th>
+                  <th className="border border-foreground/10 px-3 py-2 text-right font-medium">营业额</th>
+                </tr>
+              </thead>
+              <tbody>
+                {data.daily.map((row) => (
+                  <tr key={row.date}>
+                    <td className="border border-foreground/10 px-3 py-2">{row.date}</td>
+                    <td className="border border-foreground/10 px-3 py-2 text-right">{formatRM(row.revenueCents)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
           </div>
-        ))}
+        )}
       </section>
       <section className="grid gap-2">
         <h2 className="font-heading text-2xl">美甲师</h2>
-        <p className="text-sm text-muted-foreground">提成按这段营业额整笔对上档位，不是一档一档分开算。</p>
-        {data.staff.map((row) => (
-          <div key={row.id} className="flex justify-between gap-3 text-sm">
-            <span>{row.name}</span>
-            <span className="text-right">
-              {formatRM(row.revenueCents)} · {row.payments} 笔
-              <span className="mt-0.5 block text-muted-foreground">提成 {formatRate(row.rateBps)} · {formatRM(row.commissionCents)}</span>
-            </span>
-          </div>
-        ))}
+        <p className="text-sm text-muted-foreground">提成按这段营业额整笔对上档位，不是一档一档分开算。管理员不计。</p>
+        <div className="overflow-hidden rounded-[1.25rem] bg-white ring-1 ring-foreground/10">
+          <table className="w-full border-collapse text-sm">
+            <thead>
+              <tr className="bg-muted/70 text-muted-foreground">
+                <th className="border border-foreground/10 px-3 py-2 text-left font-medium">美甲师</th>
+                <th className="border border-foreground/10 px-3 py-2 text-right font-medium">营业额</th>
+                <th className="border border-foreground/10 px-3 py-2 text-right font-medium">提成</th>
+              </tr>
+            </thead>
+            <tbody>
+              {data.staff.map((row) => (
+                <tr key={row.id}>
+                  <td className="border border-foreground/10 px-3 py-2">{row.name}</td>
+                  <td className="border border-foreground/10 px-3 py-2 text-right">{formatRM(row.revenueCents)} · {row.payments} 笔</td>
+                  <td className="border border-foreground/10 px-3 py-2 text-right">
+                    {row.earnsCommission ? `${formatRate(row.rateBps)} · ${formatRM(row.commissionCents)}` : "不计"}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       </section>
       <section className="grid gap-2">
         <h2 className="font-heading text-2xl">热门项目</h2>
-        {data.services.length === 0 ? <p className="text-sm text-muted-foreground">还没有项目。</p> : data.services.map((row) => (
-          <div key={row.name} className="flex justify-between text-sm">
-            <span>{row.name}</span>
-            <span>{row.count} 次 · {formatRM(row.revenueCents)}</span>
+        {data.services.length === 0 ? <p className="text-sm text-muted-foreground">还没有项目。</p> : (
+          <div className="overflow-hidden rounded-[1.25rem] bg-white ring-1 ring-foreground/10">
+            <table className="w-full border-collapse text-sm">
+              <thead>
+                <tr className="bg-muted/70 text-muted-foreground">
+                  <th className="border border-foreground/10 px-3 py-2 text-left font-medium">项目</th>
+                  <th className="border border-foreground/10 px-3 py-2 text-right font-medium">次数</th>
+                  <th className="border border-foreground/10 px-3 py-2 text-right font-medium">金额</th>
+                </tr>
+              </thead>
+              <tbody>
+                {data.services.map((row) => (
+                  <tr key={row.name}>
+                    <td className="border border-foreground/10 px-3 py-2">{row.name}</td>
+                    <td className="border border-foreground/10 px-3 py-2 text-right">{row.count}</td>
+                    <td className="border border-foreground/10 px-3 py-2 text-right">{formatRM(row.revenueCents)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
           </div>
-        ))}
+        )}
       </section>
       <section className="grid gap-2">
         <h2 className="font-heading text-2xl">顾客消费</h2>
-        {data.customers.length === 0 ? <p className="text-sm text-muted-foreground">还没有顾客消费。</p> : data.customers.map((row) => (
-          <div key={row.id} className="flex justify-between text-sm">
-            <span>{row.name}</span>
-            <span>{formatRM(row.spentCents)} · {row.visits} 次</span>
+        {data.customers.length === 0 ? <p className="text-sm text-muted-foreground">还没有顾客消费。</p> : (
+          <div className="overflow-hidden rounded-[1.25rem] bg-white ring-1 ring-foreground/10">
+            <table className="w-full border-collapse text-sm">
+              <thead>
+                <tr className="bg-muted/70 text-muted-foreground">
+                  <th className="border border-foreground/10 px-3 py-2 text-left font-medium">顾客</th>
+                  <th className="border border-foreground/10 px-3 py-2 text-right font-medium">消费</th>
+                  <th className="border border-foreground/10 px-3 py-2 text-right font-medium">次数</th>
+                </tr>
+              </thead>
+              <tbody>
+                {data.customers.map((row) => (
+                  <tr key={row.id}>
+                    <td className="border border-foreground/10 px-3 py-2">{row.name}</td>
+                    <td className="border border-foreground/10 px-3 py-2 text-right">{formatRM(row.spentCents)}</td>
+                    <td className="border border-foreground/10 px-3 py-2 text-right">{row.visits}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
           </div>
-        ))}
+        )}
       </section>
       <section className="grid gap-3">
         <h2 className="font-heading text-2xl">收款明细</h2>

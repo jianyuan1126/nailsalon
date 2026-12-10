@@ -104,13 +104,16 @@ export function formatTime(iso: string): string {
   }).format(new Date(iso));
 }
 
-export function formatStamp(iso: string): string {
-  const date = new Intl.DateTimeFormat("zh-CN", {
+export function formatShortDate(iso: string): string {
+  return new Intl.DateTimeFormat("zh-CN", {
     timeZone: SALON_TZ,
     month: "numeric",
     day: "numeric",
   }).format(new Date(iso));
-  return `${date} ${formatTime(iso)}`;
+}
+
+export function formatStamp(iso: string): string {
+  return `${formatShortDate(iso)} ${formatTime(iso)}`;
 }
 
 export function greeting(now = new Date()): string {

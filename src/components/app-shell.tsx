@@ -20,6 +20,7 @@ import { ApiError, api, loginPath, needsLogin } from "@/lib/api-client";
 import { isAdmin } from "@/lib/access";
 import { cn } from "cn";
 import { GateProvider, useGate } from "@/components/gate";
+import { ProfileMark } from "@/components/profile-mark";
 
 type Item = {
   href: string;
@@ -33,7 +34,7 @@ const NAV: Item[] = [
   { href: "/book", label: "预约", icon: CalendarDays },
   { href: "/customers", label: "顾客", icon: Users },
   { href: "/team", label: "美甲师", icon: UserRound },
-  { href: "/services", label: "价目", icon: Sparkles, admin: true },
+  { href: "/services", label: "项目", icon: Sparkles, admin: true },
   { href: "/checkout", label: "收银", icon: Wallet },
   { href: "/birthdays", label: "生日", icon: Cake },
   { href: "/reports", label: "报表", icon: BookOpen },
@@ -134,7 +135,7 @@ function Frame({ children }: { children: React.ReactNode }) {
 
   return (
     <div className="min-h-full md:grid md:grid-cols-[15.5rem_minmax(0,1fr)]">
-      <aside className="sticky top-0 hidden h-svh flex-col border-r border-border bg-card/80 px-4 py-6 md:flex">
+      <aside className="sticky top-0 hidden h-svh min-w-0 flex-col overflow-hidden border-r border-border bg-card/80 px-4 py-6 md:flex">
         <Wordmark />
         <nav className="mt-8 grid gap-1" aria-label="主要">
           {items.map((item) => (
@@ -158,7 +159,7 @@ function Frame({ children }: { children: React.ReactNode }) {
         <div ref={pageRef} className={cn("page-enter mx-auto flex w-full flex-col px-4 pb-28 md:px-8 md:pt-8 md:pb-16", pathname === "/" ? "pt-4" : "pt-3", wide ? "max-w-6xl" : "max-w-3xl")}>
           {pathname === "/" ? (
             <header className="mb-5 flex items-center justify-between md:hidden">
-              <Wordmark compact />
+              <ProfileMark className="size-11" />
               <button
                 type="button"
                 className="inline-flex h-10 items-center gap-2 rounded-[10px] border border-border bg-card px-3 text-sm"
@@ -209,17 +210,21 @@ function Frame({ children }: { children: React.ReactNode }) {
           <div className="grid grid-cols-2 gap-2 border-t border-border px-3 py-3">
             {items
               .filter((item) => !MOBILE.some((mobile) => mobile.href === item.href || item.href.startsWith(`${mobile.href}/`)))
-              .map((item) => (
+              .map((item) => {
+                const Icon = item.icon;
+                return (
                 <Link
                   key={item.href}
                   href={item.href}
-                  className="rounded-2xl bg-muted px-3 py-2 text-sm"
+                  className="inline-flex items-center gap-2 rounded-2xl bg-muted px-3 py-2 text-sm"
                   onClick={() => setMore(false)}
                 >
+                  <Icon className="size-4 shrink-0" aria-hidden />
                   {item.label}
                   {item.href === "/birthdays" && birthdays > 0 ? ` · ${birthdays}` : ""}
                 </Link>
-              ))}
+                );
+              })}
             <button
               type="button"
               className="col-span-2 inline-flex h-10 items-center justify-center gap-2 rounded-[10px] border border-border bg-card text-sm"
@@ -272,12 +277,12 @@ export function Wordmark({ compact = false }: { compact?: boolean }) {
       <img
         src="/kitro-logo.jpg"
         alt="Kitro Nail Salon"
-        width={960}
-        height={958}
+        width={compact ? 44 : 112}
+        height={compact ? 44 : 112}
         className={
           compact
-            ? "h-11 w-11 rounded-full object-cover ring-1 ring-foreground/10"
-            : "h-28 w-28 rounded-full object-cover shadow-sm ring-1 ring-foreground/10"
+            ? "size-11 shrink-0 rounded-full object-cover ring-1 ring-foreground/10"
+            : "size-28 shrink-0 rounded-full object-cover shadow-sm ring-1 ring-foreground/10"
         }
       />
       {compact ? null : <span className="text-xs text-muted-foreground">预约 · 顾客 · 收银</span>}

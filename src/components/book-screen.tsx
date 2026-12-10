@@ -1,12 +1,14 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import { addDays, monthStart, salonToday, weekStart, zonedClock, zonedDate } from "@/lib/format";
 import type { Appointment, BookmarkMark, CatalogService, StaffLeave, Technician } from "@/lib/types";
 import { BOOKMARK_COLORS, LABEL_COLORS } from "@/lib/label-colors";
 import { isAdmin } from "@/lib/access";
 import { api } from "@/lib/api-client";
 import { BookingDialog } from "@/components/booking-dialog";
+import { SwipeEdit } from "@/components/swipe-edit";
 import { BookmarkDialog } from "@/components/bookmark-dialog";
 import { useQuery } from "@/components/gate";
 import { BigButton, ErrorBlock, LoadingBlock, PageHeading } from "@/components/widgets";
@@ -26,6 +28,9 @@ export function BookScreen() {
   const [editing, setEditing] = useState<Appointment | null>(null);
   const [slot, setSlot] = useState<{ date: string; start: string; technicianId: string } | null>(null);
   const session = useQuery<{ role: string }>("/api/session");
+  const params = useSearchParams();
+  const requestedId = params.get("appointment");
+  const openedId = useRef<string | null>(null);
 
   const range = useMemo(() => {
     const start = weekStart(monthStart(date));
@@ -37,6 +42,21 @@ export function BookScreen() {
   );
   const techs = useQuery<{ technicians: Technician[] }>("/api/technicians");
   const catalog = useQuery<{ services: CatalogService[] }>("/api/services");
+
+  useEffect(() => {
+    if (!requestedId || openedId.current === requestedId || !book.data) return;
+    const found = book.data.appointments.find((item) => item.id === requestedId);
+    if (!found) return;
+    if (found.status === "completed" && !session.data) return;
+    openedId.current = requestedId;
+    const day = zonedDate(found.startsAt);
+    setDate(day);
+    setPickedDay(day);
+    if (found.status === "completed" && !isAdmin(session.data?.role ?? "")) return;
+    setSlot(null);
+    setEditing(found);
+    setOpen(true);
+  }, [requestedId, book.data, session.data]);
 
   if ((book.loading && !book.data) || (techs.loading && !techs.data) || (catalog.loading && !catalog.data)) {
     return <LoadingBlock />;
@@ -197,13 +217,8 @@ export function BookScreen() {
             {picked.length === 0 ? <p className="text-sm text-muted-foreground">这一天没有预约。</p> : null}
             {picked.map((appointment) => {
               const work = appointment.services.map((service) => service.name).join("、");
-              return (
-                <button
-                  key={appointment.id}
-                  type="button"
-                  onClick={() => edit(appointment)}
-                  className="grid gap-1 rounded-[10px] bg-card px-3 py-2 text-left text-sm ring-1 ring-foreground/5"
-                >
+              const face = (
+                <>
                   <span className="tabular-nums">
                     {zonedClock(appointment.startsAt)}–{zonedClock(appointment.endsAt)}
                   </span>
@@ -213,6 +228,26 @@ export function BookScreen() {
                     {appointment.label ? ` · ${appointment.label.name}` : ""}
                     {work ? ` · ${work}` : ""}
                   </span>
+                </>
+              );
+              if (appointment.status === "completed") {
+                const card = <div className="grid gap-1 rounded-[10px] bg-secondary px-3 py-2 text-left text-sm ring-1 ring-foreground/5">{face}</div>;
+                return admin ? (
+                  <SwipeEdit key={appointment.id} className="rounded-[10px]" onEdit={() => edit(appointment)}>
+                    {card}
+                  </SwipeEdit>
+                ) : (
+                  <div key={appointment.id}>{card}</div>
+                );
+              }
+              return (
+                <button
+                  key={appointment.id}
+                  type="button"
+                  onClick={() => edit(appointment)}
+                  className="grid gap-1 rounded-[10px] bg-card px-3 py-2 text-left text-sm ring-1 ring-foreground/5"
+                >
+                  {face}
                 </button>
               );
             })}

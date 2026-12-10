@@ -2,21 +2,26 @@
 
 import Link from "next/link";
 import { useState } from "react";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { api, apiForm } from "@/lib/api-client";
+import { isAdmin } from "@/lib/access";
 import { daysUntilBirthday } from "@/lib/birthday";
-import { formatMonthDay, formatRegistered, formatStamp, formatTime, salonToday } from "@/lib/format";
-import { customerCode, STATUS_LABEL } from "@/lib/labels";
+import { formatMonthDay, formatRegistered, formatShortDate, formatStamp, formatTime, salonToday } from "@/lib/format";
+import { STATUS_LABEL } from "@/lib/labels";
 import { formatRM } from "@/lib/money";
 import type { Appointment, Customer, CustomerPhoto, Payment } from "@/lib/types";
 import { CustomerDialog } from "@/components/customer-dialog";
 import { useQuery } from "@/components/gate";
 import { BigButton, EmptyState, ErrorBlock, LoadingBlock, Money, Panel } from "@/components/widgets";
+import { SwipeEdit } from "@/components/swipe-edit";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 
 export function CustomerDetail({ id }: { id: string }) {
   const router = useRouter();
+  const params = useSearchParams();
+  const receiptId = params.get("payment");
+  const session = useQuery<{ role: string }>("/api/session");
   const { data, error, loading, reload } = useQuery<{
     customer: Customer;
     payments: Payment[];
@@ -45,6 +50,9 @@ export function CustomerDetail({ id }: { id: string }) {
   );
   const history = appointments.filter((appointment) => !upcoming.includes(appointment));
   const canDelete = payments.length === 0 && appointments.length === 0;
+  const admin = session.data ? isAdmin(session.data.role) : false;
+  const receipt = receiptId ? payments.find((payment) => payment.id === receiptId) ?? null : null;
+  const settled = !receipt && payments.some((payment) => payment.status === "paid") && upcoming.length === 0;
 
   async function remove() {
     setActionError(null);
@@ -88,7 +96,6 @@ export function CustomerDetail({ id }: { id: string }) {
       <header className="flex items-start justify-between gap-3">
         <div>
           <h1 className="font-heading text-4xl">{customer.name}</h1>
-          <p className="mt-1 text-xs text-muted-foreground">编号 {customerCode(customer.id)}</p>
           {customer.phone ? (
             <a className="mt-1 block text-sm underline underline-offset-2" href={`tel:${customer.phone}`}>
               {customer.phone}
@@ -108,32 +115,51 @@ export function CustomerDetail({ id }: { id: string }) {
         </Button>
       </header>
       {notice ? <p className="rounded-2xl bg-accent px-3 py-2 text-sm text-accent-foreground">{notice}</p> : null}
-      <div className="grid grid-cols-2 gap-3">
-        <Link href="/book" className="rounded-[1.5rem] bg-card px-4 py-4 ring-1 ring-foreground/5">
-          <p className="text-xs text-muted-foreground">日程</p>
-          <p className="font-heading text-2xl">去预约</p>
-        </Link>
-        <Link href={`/checkout?customer=${customer.id}`} className="rounded-[1.5rem] bg-primary px-4 py-4 text-primary-foreground">
-          <p className="text-xs text-primary-foreground/80">柜台</p>
-          <p className="font-heading text-2xl">去收银</p>
-        </Link>
-      </div>
-      <Panel>
-        <p className="text-sm text-muted-foreground">累计消费</p>
-        <Money cents={data.spentCents} className="mt-1 block text-4xl" />
-      </Panel>
+      {receipt ? (
+        <section className="grid gap-3">
+          <h2 className="font-heading text-2xl">这一笔</h2>
+          <PaymentCard payment={receipt} />
+          <Link href={`/customers/${customer.id}`} className="text-sm text-muted-foreground">
+            看这位顾客的全部记录
+          </Link>
+        </section>
+      ) : (
+        <>
+      {settled ? (
+        <Panel className="text-center">
+          <p className="text-sm text-muted-foreground">累计消费</p>
+          <Money cents={data.spentCents} className="mt-1 block text-4xl" />
+        </Panel>
+      ) : (
+        <>
+          <div className="grid grid-cols-2 gap-3">
+            <Link href="/book" className="rounded-[1.5rem] bg-card px-4 py-4 ring-1 ring-foreground/5">
+              <p className="text-xs text-muted-foreground">日程</p>
+              <p className="font-heading text-2xl">去预约</p>
+            </Link>
+            <Link href={`/checkout?customer=${customer.id}`} className="rounded-[1.5rem] bg-primary px-4 py-4 text-primary-foreground">
+              <p className="text-xs text-primary-foreground/80">柜台</p>
+              <p className="font-heading text-2xl">去收银</p>
+            </Link>
+          </div>
+          <Panel>
+            <p className="text-sm text-muted-foreground">累计消费</p>
+            <Money cents={data.spentCents} className="mt-1 block text-4xl" />
+          </Panel>
+        </>
+      )}
       <section className="grid gap-3">
         <h2 className="font-heading text-2xl">接下来</h2>
         {upcoming.length === 0 ? (
           <EmptyState title="没有即将到来的预约" body="约好时间之后会出现在这里。" />
         ) : (
-          upcoming.map((appointment) => <AppointmentRow key={appointment.id} appointment={appointment} />)
+          upcoming.map((appointment) => <AppointmentRow key={appointment.id} appointment={appointment} admin={admin} />)
         )}
       </section>
       <section className="grid gap-3">
         <h2 className="font-heading text-2xl">做过的预约</h2>
         {history.length === 0 ? <p className="text-sm text-muted-foreground">还没有过去的预约。</p> : history.map((appointment) => (
-          <AppointmentRow key={appointment.id} appointment={appointment} />
+          <AppointmentRow key={appointment.id} appointment={appointment} admin={admin} dateOnly />
         ))}
       </section>
       <section className="grid gap-3">
@@ -141,25 +167,7 @@ export function CustomerDetail({ id }: { id: string }) {
         {payments.length === 0 ? (
           <EmptyState title="还没有收款" body="做完指甲，在收银里选这位顾客。" />
         ) : (
-          payments.map((payment) => (
-            <Panel key={payment.id} className={payment.status === "void" ? "opacity-60" : ""}>
-              <div className="flex items-baseline justify-between">
-                <p className="text-sm text-muted-foreground">
-                  {formatStamp(payment.paidAt)} · {payment.method === "cash" ? "现金" : "TnG"} · {payment.technicianName}
-                  {payment.status === "void" ? " · 已撤销" : ""}
-                </p>
-                <span className="font-display text-xl">{formatRM(payment.totalCents)}</span>
-              </div>
-              <ul className="mt-2 text-sm">
-                {payment.items.map((item, index) => (
-                  <li key={`${item.key}-${index}`} className="flex justify-between gap-3">
-                    <span>{item.label}</span>
-                    <span>{formatRM(item.amountCents)}</span>
-                  </li>
-                ))}
-              </ul>
-            </Panel>
-          ))
+          payments.map((payment) => <PaymentCard key={payment.id} payment={payment} />)
         )}
       </section>
       <section className="grid gap-3">
@@ -198,6 +206,8 @@ export function CustomerDetail({ id }: { id: string }) {
       ) : (
         <p className="text-xs text-muted-foreground">已有预约或收款，不能删除，资料可以改。</p>
       )}
+        </>
+      )}
       <CustomerDialog
         open={edit}
         customer={customer}
@@ -222,11 +232,41 @@ export function CustomerDetail({ id }: { id: string }) {
   );
 }
 
-function AppointmentRow({ appointment }: { appointment: Appointment }) {
+function PaymentCard({ payment }: { payment: Payment }) {
   return (
+    <Panel className={payment.status === "void" ? "opacity-60" : ""}>
+      <div className="flex items-baseline justify-between gap-3">
+        <p className="text-sm text-muted-foreground">
+          {formatStamp(payment.paidAt)} · {payment.method === "cash" ? "现金" : "TnG"} · {payment.technicianName}
+          {payment.status === "void" ? " · 已撤销" : ""}
+        </p>
+        <span className="font-display text-xl">{formatRM(payment.totalCents)}</span>
+      </div>
+      <div className="mt-3 grid gap-3 text-sm">
+        {groupByArtist(payment.items).map((group) => (
+          <div key={group.name}>
+            <p className="font-medium">{group.name}</p>
+            <ul className="mt-1 grid gap-1">
+              {group.items.map((item, index) => (
+                <li key={`${item.key}-${index}`} className="flex justify-between gap-3">
+                  <span>{item.label}</span>
+                  <span>{formatRM(item.amountCents)}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        ))}
+      </div>
+    </Panel>
+  );
+}
+
+function AppointmentRow({ appointment, admin, dateOnly }: { appointment: Appointment; admin: boolean; dateOnly?: boolean }) {
+  const router = useRouter();
+  const face = (
     <Panel>
       <p className="font-medium">
-        {formatStamp(appointment.startsAt)}–{formatTime(appointment.endsAt)}
+        {dateOnly ? formatShortDate(appointment.startsAt) : `${formatStamp(appointment.startsAt)}–${formatTime(appointment.endsAt)}`}
       </p>
       <p className="text-sm text-muted-foreground">
         {appointment.technicianName} · {STATUS_LABEL[appointment.status]}
@@ -235,4 +275,21 @@ function AppointmentRow({ appointment }: { appointment: Appointment }) {
       </p>
     </Panel>
   );
+  if (appointment.status !== "completed" || !admin) return face;
+  return (
+    <SwipeEdit onEdit={() => router.push(`/book?appointment=${appointment.id}`)}>
+      {face}
+    </SwipeEdit>
+  );
+}
+
+function groupByArtist(items: Payment["items"]): { name: string; items: Payment["items"] }[] {
+  const groups: { name: string; items: Payment["items"] }[] = [];
+  for (const item of items) {
+    const name = item.technicianName || "未指定";
+    const found = groups.find((group) => group.name === name);
+    if (found) found.items.push(item);
+    else groups.push({ name, items: [item] });
+  }
+  return groups;
 }

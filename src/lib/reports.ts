@@ -22,7 +22,7 @@ export type Report = {
   paymentCount: number;
   completedAppointments: number;
   cancelledAppointments: number;
-  staff: { id: string; name: string; revenueCents: number; payments: number; rateBps: number; commissionCents: number }[];
+  staff: { id: string; name: string; revenueCents: number; payments: number; earnsCommission: boolean; rateBps: number; commissionCents: number }[];
   services: { name: string; count: number; revenueCents: number }[];
   customers: { id: string; name: string; spentCents: number; visits: number }[];
   daily: { date: string; revenueCents: number }[];
@@ -80,8 +80,9 @@ export async function buildReport(
        group by status`,
       [stage, start, end, technicianId],
     ),
-    sql<{ id: string; name: string; revenue: number; payments: number }>(
+    sql<{ id: string; name: string; role: string | null; revenue: number; payments: number }>(
       `select t.id, t.name,
+              (select u.role from users u where u.technician_id = t.id and u.stage = t.stage limit 1) as role,
               coalesce(split.revenue, 0)::int as revenue,
               coalesce(split.payments, 0)::int as payments
        from technicians t
@@ -248,12 +249,14 @@ export async function buildReport(
     cancelledAppointments: countOf("cancelled"),
     staff: staff.map((row) => {
       const revenueCents = asInt(row.revenue);
-      const commission = commissionFor(revenueCents, tiers);
+      const earnsCommission = row.role !== "admin";
+      const commission = earnsCommission ? commissionFor(revenueCents, tiers) : { rateBps: 0, commissionCents: 0 };
       return {
         id: String(row.id),
         name: String(row.name),
         revenueCents,
         payments: asInt(row.payments),
+        earnsCommission,
         rateBps: commission.rateBps,
         commissionCents: commission.commissionCents,
       };
@@ -298,8 +301,8 @@ export function reportCsv(report: Report): string {
       row.name,
       (row.revenueCents / 100).toFixed(2),
       row.payments,
-      (row.rateBps / 100).toFixed(2),
-      (row.commissionCents / 100).toFixed(2),
+      row.earnsCommission ? (row.rateBps / 100).toFixed(2) : "",
+      row.earnsCommission ? (row.commissionCents / 100).toFixed(2) : "",
     ]),
     [],
     ["项目", "次数", "金额"],
